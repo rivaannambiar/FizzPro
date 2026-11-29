@@ -347,6 +347,7 @@ function FizzEngineModule(Fizz) {
     },
     /** Loads (once) and returns { root, animations, size, center } for a model asset. */
     loadModel(id) {
+      if (id && String(id).includes('::')) { const base = String(id).split('::')[0]; return this.loadModel(base).then(() => { const t = this.modelSync(id); if (!t) throw new Error('Missing model part'); return t; }); }
       if (this.models.has(id)) return this.models.get(id);
       const asset = this.find(id);
       const p = asset ? this._parseModel(asset).then(tpl => { this.modelReady.set(id, tpl); return tpl; }) : Promise.reject(new Error('Missing model'));
@@ -354,7 +355,53 @@ function FizzEngineModule(Fizz) {
       this.models.set(id, p);
       return p;
     },
-    modelSync(id) { return this.modelReady.get(id) || null; },
+    modelSync(id) {
+      if (id && String(id).includes('::')) {
+        const [base, spec] = String(id).split('::');
+        const bt = this.modelReady.get(base); if (!bt) return null;
+        const have = this.partCache.get(id);
+        if (have && have.from === bt) return have;
+        const t = this.derivePart(bt, spec); if (t) { t.from = bt; this.partCache.set(id, t); }
+        return t;
+      }
+      return this.modelReady.get(id) || null;
+    },
+    partCache: new Map(),
+    /** The node a part path ("0.2.1" = child indexes from the model root) points at. */
+    nodeAt(root, path) { let n = root; for (const i of String(path).split('.')) { if (i === '') continue; n = n && n.children[+i]; } return n || null; },
+    /** The pieces a model is made of, as [{path, name, node}], for "Break into parts". */
+    modelParts(tpl) {
+      if (!tpl || tpl.skinned) return [];
+      let n = tpl.root, path = '';
+      for (let guard = 0; guard < 8; guard++) {
+        const kids = n.children.filter(c => { let m = false; c.traverse(x => { if (x.isMesh) m = true; }); return m; });
+        if (kids.length === 1 && !n.isMesh) { path += (path === '' ? '' : '.') + n.children.indexOf(kids[0]); n = kids[0]; continue; }
+        return kids.map((c, k) => ({ path: (path === '' ? '' : path + '.') + n.children.indexOf(c), name: c.name || ('Part ' + (k + 1)), node: c }));
+      }
+      return [];
+    },
+    /** spec "p" = only that piece (centred on itself); spec "-p1,p2" = the model without those pieces. */
+    derivePart(tpl, spec) {
+      const THREE = T();
+      const c = this.cloneModel(tpl); c.updateMatrixWorld(true);
+      let root;
+      if (spec[0] === '-') {
+        const nodes = spec.slice(1).split(',').filter(Boolean).map(p => this.nodeAt(c, p)).filter(Boolean);
+        nodes.forEach(n => n.removeFromParent());
+        root = c;
+      } else {
+        const n = this.nodeAt(c, spec); if (!n) return null;
+        n.matrixWorld.decompose(n.position, n.quaternion, n.scale);
+        n.removeFromParent();
+        const box0 = new THREE.Box3().setFromObject(n);
+        const ctr = box0.isEmpty() ? new THREE.Vector3() : box0.getCenter(new THREE.Vector3());
+        n.position.sub(ctr);
+        root = new THREE.Group(); root.add(n); root.userData.partCenter = ctr;
+      }
+      root.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(root);
+      return { root, animations: spec[0] === '-' ? tpl.animations : [], size: box.isEmpty() ? new THREE.Vector3(1, 1, 1) : box.getSize(new THREE.Vector3()), center: box.isEmpty() ? new THREE.Vector3() : box.getCenter(new THREE.Vector3()), skinned: false, partCenter: root.userData.partCenter || null };
+    },
     preload(project) {
       const ids = new Set();
       for (const sc of project.scenes || []) for (const o of sc.objects || []) { const mr = U.comp(o, 'MeshRenderer'); if (mr && mr.shape === 'model' && mr.model) ids.add(mr.model); }
@@ -433,7 +480,7 @@ function FizzEngineModule(Fizz) {
     },
     reset() {
       for (const u of this.blobURLs.values()) URL.revokeObjectURL(u);
-      this.textures.clear(); this.models.clear(); this.modelReady.clear(); this.blobURLs.clear(); this.sounds.clear();
+      this.textures.clear(); this.models.clear(); this.modelReady.clear(); this.partCache.clear(); this.blobURLs.clear(); this.sounds.clear();
     }
   };
 
