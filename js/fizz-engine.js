@@ -381,9 +381,9 @@ function FizzEngineModule(Fizz) {
       return [];
     },
     /** spec "p" = only that piece (centred on itself); spec "-p1,p2" = the model without those pieces. */
-    /** Parses a cut box token "b(x1 y1 z1 x2 y2 z2)" (model space) into a THREE.Box3, or null. */
-    _cutBox(tok) { const m = /^b\(([^)]*)\)$/.exec(tok); if (!m) return null; const v = m[1].trim().split(/\s+/).map(Number); if (v.length !== 6 || v.some(isNaN)) return null; const THREE = T(); return new THREE.Box3(new THREE.Vector3(v[0], v[1], v[2]), new THREE.Vector3(v[3], v[4], v[5])); },
-    /** Which triangles a cut box takes: whole connected pieces that are mostly inside it; if none, the triangles inside it. Returns Map(mesh -> Set of first-index). */
+    /** Parses a cut token "b(x1 y1 z1 x2 y2 z2)" (grab whole pieces) or "s(…)" (slice through), in model space. */
+    _cutBox(tok) { const m = /^([bs])\(([^)]*)\)$/.exec(tok); if (!m) return null; const v = m[2].trim().split(/\s+/).map(Number); if (v.length !== 6 || v.some(isNaN)) return null; const THREE = T(); const bx = new THREE.Box3(new THREE.Vector3(v[0], v[1], v[2]), new THREE.Vector3(v[3], v[4], v[5])); bx.slice = m[1] === 's'; return bx; },
+    /** Which triangles a "grab" cut takes: whole connected pieces mostly inside the box; if none, the triangles inside it. Map(mesh -> Set of first-index). */
     _boxPick(meshes, bx) {
       const THREE = T(), pick = new Map(), loose = new Map();
       const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), v = new THREE.Vector3();
@@ -391,7 +391,6 @@ function FizzEngineModule(Fizz) {
       for (const mesh of meshes) {
         const g = mesh.geometry, pos = g.attributes.position; if (!pos) continue;
         const n = g.index ? g.index.count : pos.count, at = i => g.index ? g.index.getX(i) : i, mw = mesh.matrixWorld;
-        // join vertices that sit in the same spot, so a box made of separate faces counts as one piece
         const key = new Map(), par = new Int32Array(pos.count);
         for (let i = 0; i < pos.count; i++) { v.fromBufferAttribute(pos, i); const k = Math.round(v.x * 1e4) + ',' + Math.round(v.y * 1e4) + ',' + Math.round(v.z * 1e4); if (key.has(k)) par[i] = key.get(k); else { key.set(k, i); par[i] = i; } }
         const find = x => { while (par[x] !== x) { par[x] = par[par[x]]; x = par[x]; } return x; };
@@ -429,35 +428,89 @@ function FizzEngineModule(Fizz) {
       flat.computeBoundingBox(); flat.computeBoundingSphere();
       mesh.geometry = flat; return true;
     },
-    /** spec "p" or "b(box)" = only that piece (centred on itself); spec "-p1,b(box),…" = the model without those pieces. */
+    /** Slices a mesh's triangles exactly along the box walls, keeping the inside or the outside part. */
+    _sliceTris(mesh, bx, keepInside) {
+      const THREE = T(), src = mesh.geometry, pos = src.attributes.position; if (!pos) return false;
+      const names = Object.keys(src.attributes).filter(k => !/^skin/.test(k) && src.attributes[k].itemSize <= 4);
+      const n = src.index ? src.index.count : pos.count, at = i => src.index ? src.index.getX(i) : i, mw = mesh.matrixWorld;
+      const groups = src.groups && src.groups.length ? src.groups : [{ start: 0, count: n, materialIndex: 0 }];
+      const outA = {}; names.forEach(k => { outA[k] = []; });
+      const newGroups = []; let tris = 0;
+      const lo = [bx.min.x, bx.min.y, bx.min.z], hi = [bx.max.x, bx.max.y, bx.max.z];
+      const vert = i => { const w = new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(mw); const d = {}; names.forEach(k => { const A = src.attributes[k], r = []; for (let j = 0; j < A.itemSize; j++) r.push(A.getComponent(i, j)); d[k] = r; }); return { w: [w.x, w.y, w.z], d }; };
+      const lerp = (p, q, t) => { const d = {}; names.forEach(k => { d[k] = p.d[k].map((v, j) => v + (q.d[k][j] - v) * t); }); return { w: p.w.map((v, j) => v + (q.w[j] - v) * t), d }; };
+      // keep the side of plane (axis, val) where sign*(x-val) >= 0
+      const clip = (poly, ax, val, sign) => {
+        const out = [];
+        for (let i = 0; i < poly.length; i++) {
+          const p = poly[i], q = poly[(i + 1) % poly.length], dp = sign * (p.w[ax] - val), dq = sign * (q.w[ax] - val);
+          if (dp >= 0) out.push(p);
+          if ((dp >= 0) !== (dq >= 0)) out.push(lerp(p, q, dp / (dp - dq)));
+        }
+        return out;
+      };
+      const tiny = (a, b, c) => { const u = [b.w[0] - a.w[0], b.w[1] - a.w[1], b.w[2] - a.w[2]], v = [c.w[0] - a.w[0], c.w[1] - a.w[1], c.w[2] - a.w[2]]; const x = u[1] * v[2] - u[2] * v[1], y = u[2] * v[0] - u[0] * v[2], z = u[0] * v[1] - u[1] * v[0]; return x * x + y * y + z * z < 1e-12; };
+      const emit = poly => { for (let i = 1; i + 1 < poly.length; i++) { if (tiny(poly[0], poly[i], poly[i + 1])) continue; for (const v of [poly[0], poly[i], poly[i + 1]]) names.forEach(k => outA[k].push(...v.d[k])); tris++; } };
+      for (const g of groups) {
+        const st = tris;
+        for (let i = g.start; i + 2 < Math.min(n, g.start + g.count); i += 3) {
+          let poly = [vert(at(i)), vert(at(i + 1)), vert(at(i + 2))];
+          const allIn = poly.every(v => v.w.every((x, j) => x >= lo[j] && x <= hi[j]));
+          const allOut = [0, 1, 2].some(j => poly.every(v => v.w[j] < lo[j]) || poly.every(v => v.w[j] > hi[j]));
+          if (allIn || allOut) { if (allIn === keepInside) emit(poly); continue; }
+          for (let ax = 0; ax < 3; ax++) for (const [val, sign] of [[lo[ax], 1], [hi[ax], -1]]) {
+            if (poly.length < 3) break;
+            if (!keepInside) { const outside = clip(poly, ax, val, -sign); if (outside.length >= 3) emit(outside); }
+            poly = clip(poly, ax, val, sign);
+          }
+          if (keepInside && poly.length >= 3) emit(poly);
+        }
+        if (tris > st) newGroups.push({ start: st * 3, count: (tris - st) * 3, materialIndex: g.materialIndex });
+      }
+      if (!tris) return false;
+      const geo = new THREE.BufferGeometry();
+      names.forEach(k => { const A = src.attributes[k]; geo.setAttribute(k, new THREE.BufferAttribute(new Float32Array(outA[k]), A.itemSize, A.normalized)); });
+      if (src.groups && src.groups.length) newGroups.forEach(gg => geo.addGroup(gg.start, gg.count, gg.materialIndex));
+      geo.computeBoundingBox(); geo.computeBoundingSphere();
+      mesh.geometry = geo; return true;
+    },
+    /** Applies one cut token to the meshes of a model copy, keeping the inside or outside. */
+    _applyCut(c, tok, keepInside) {
+      const meshes = []; c.traverse(m => { if (m.isMesh && m.visible) meshes.push(m); });
+      const bx = this._cutBox(tok);
+      if (!bx) { const n = this.nodeAt(c, tok); if (n) { if (keepInside) return n; n.removeFromParent(); } return null; }
+      if (bx.slice) { meshes.forEach(m => { if (!this._sliceTris(m, bx, keepInside)) m.visible = false; }); return null; }
+      const pk = this._boxPick(meshes, bx);
+      meshes.forEach(m => { const st = pk.get(m) || new Set(); if (!this._keepTris(m, i => keepInside ? st.has(i) : !st.has(i))) m.visible = false; });
+      return null;
+    },
+    /** spec "-t1,t2,…" = the model with those cuts taken out (in order); spec "t" or "t!t1,t2" = only piece t, after the earlier cuts t1,t2. Tokens: a part path, b(box) or s(box). */
     derivePart(tpl, spec) {
       const THREE = T();
       const c = this.cloneModel(tpl); c.updateMatrixWorld(true);
-      const meshes = []; c.traverse(m => { if (m.isMesh) meshes.push(m); });
+      const toks = str => (str || '').split(/,(?![^(]*\))/).filter(Boolean);
+      const run = list => { const pre = list.map(t => this._cutBox(t) ? null : this.nodeAt(c, t)); list.forEach((t, i) => { if (this._cutBox(t)) this._applyCut(c, t, false); else if (pre[i]) pre[i].removeFromParent(); c.updateMatrixWorld(true); }); };
       let root;
       if (spec[0] === '-') {
-        const toks = spec.slice(1).split(/,(?![^(]*\))/).filter(Boolean);
-        const boxes = toks.map(t => this._cutBox(t)).filter(Boolean);
-        const nodes = toks.filter(t => !this._cutBox(t)).map(p => this.nodeAt(c, p)).filter(Boolean);
-        if (boxes.length) { const picks = boxes.map(bx => this._boxPick(meshes, bx)); meshes.forEach(m => { if (!this._keepTris(m, i => !picks.some(pk => pk.get(m) && pk.get(m).has(i)))) m.visible = false; }); }
-        nodes.forEach(n => n.removeFromParent());
+        run(toks(spec.slice(1)));
         root = c;
       } else {
-        const bx = this._cutBox(spec);
+        const [main, before] = spec.split('!');
+        const mainNode = this._cutBox(main) ? null : this.nodeAt(c, main);
+        run(toks(before));
         let piece;
-        if (bx) {
-          let any = false;
-          const pk = this._boxPick(meshes, bx); meshes.forEach(m => { const st = pk.get(m); if (st && st.size && this._keepTris(m, i => st.has(i))) any = true; else m.visible = false; });
-          if (!any) return null;
-          meshes.filter(m => !m.visible).forEach(m => m.removeFromParent());
+        if (this._cutBox(main)) {
+          this._applyCut(c, main, true);
+          const gone = []; c.traverse(m => { if (m.isMesh && !m.visible) gone.push(m); }); gone.forEach(m => m.removeFromParent());
+          let any = false; c.traverse(m => { if (m.isMesh) any = true; }); if (!any) return null;
           piece = c;
         } else {
-          const n = this.nodeAt(c, spec); if (!n) return null;
+          const n = mainNode; if (!n || !n.parent) return null;
           n.matrixWorld.decompose(n.position, n.quaternion, n.scale);
           n.removeFromParent(); piece = n;
         }
         piece.updateMatrixWorld(true);
-        const box0 = new THREE.Box3().setFromObject(piece);
+        const box0 = new THREE.Box3(); piece.traverse(m => { if (m.isMesh && m.visible) box0.expandByObject(m); });
         const ctr = box0.isEmpty() ? new THREE.Vector3() : box0.getCenter(new THREE.Vector3());
         piece.position.sub(ctr);
         root = new THREE.Group(); root.add(piece); root.userData.partCenter = ctr;
