@@ -1,0 +1,887 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Fizz Community · games, game jams and chat</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23ff4f5a'/%3E%3Ctext x='32' y='45' font-size='34' text-anchor='middle'%3E💬%3C/text%3E%3C/svg%3E"
+    />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito:wght@600;700;800;900&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      :root {
+        --bg: #140f16;
+        --panel: #211825;
+        --panel2: #2a1f2f;
+        --line: #3a2b40;
+        --text: #f7eef4;
+        --muted: #b6a3b1;
+        --accent: #ff4f5a;
+        --accent2: #ffb347;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font:
+          15px/1.45 Nunito,
+          system-ui,
+          sans-serif;
+      }
+      button,
+      input,
+      select,
+      textarea {
+        font: inherit;
+        color: inherit;
+      }
+      .top {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        padding: 12px 18px;
+        border-bottom: 1px solid var(--line);
+        background: #1a121d;
+        position: sticky;
+        top: 0;
+        z-index: 5;
+        flex-wrap: wrap;
+      }
+      .logo {
+        font:
+          24px "Lilita One",
+          sans-serif;
+      }
+      .nav {
+        display: flex;
+        gap: 6px;
+        flex-wrap: wrap;
+      }
+      .nav button {
+        border: 0;
+        background: none;
+        padding: 8px 14px;
+        border-radius: 999px;
+        font-weight: 800;
+        cursor: pointer;
+        color: var(--muted);
+      }
+      .nav button.on {
+        background: var(--panel2);
+        color: #fff;
+      }
+      .me {
+        margin-left: auto;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        cursor: pointer;
+        font-weight: 800;
+      }
+      .av {
+        width: 34px;
+        height: 34px;
+        border-radius: 50%;
+        display: grid;
+        place-items: center;
+        font-size: 19px;
+        flex: none;
+      }
+      main {
+        max-width: 1100px;
+        margin: 0 auto;
+        padding: 20px;
+      }
+      h1 {
+        font:
+          400 34px "Lilita One",
+          sans-serif;
+        margin: 4px 0 14px;
+      }
+      h2 {
+        font:
+          400 22px "Lilita One",
+          sans-serif;
+        margin: 0 0 10px;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+        gap: 14px;
+      }
+      .card {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 18px;
+        padding: 16px;
+      }
+      .game b {
+        font-size: 17px;
+      }
+      .game .by {
+        color: var(--muted);
+        font-size: 13px;
+      }
+      .row {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        flex-wrap: wrap;
+        margin-top: 10px;
+      }
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        border: 1px solid #4a3852;
+        background: var(--panel2);
+        padding: 7px 14px;
+        border-radius: 999px;
+        cursor: pointer;
+        font-weight: 800;
+        text-decoration: none;
+        color: var(--text);
+      }
+      .btn.primary {
+        background: linear-gradient(135deg, var(--accent), #ff7a4f);
+        border-color: transparent;
+        color: #fff;
+      }
+      input,
+      select,
+      textarea {
+        width: 100%;
+        background: #130d15;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 9px 11px;
+      }
+      label {
+        display: block;
+        font-weight: 800;
+        font-size: 13px;
+        margin: 10px 0 4px;
+      }
+      .chat {
+        display: flex;
+        flex-direction: column;
+        height: 62vh;
+      }
+      .msgs {
+        flex: 1;
+        overflow: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        padding: 6px;
+      }
+      .msg {
+        display: flex;
+        gap: 8px;
+        align-items: flex-start;
+      }
+      .msg .b {
+        background: var(--panel2);
+        border-radius: 14px;
+        padding: 7px 12px;
+        max-width: 80%;
+      }
+      .msg .n {
+        font-weight: 900;
+        font-size: 12.5px;
+      }
+      .msg .t {
+        white-space: pre-wrap;
+        word-break: break-word;
+      }
+      .send {
+        display: flex;
+        gap: 8px;
+        margin-top: 10px;
+      }
+      .setup {
+        max-width: 640px;
+        margin: 30px auto;
+      }
+      .muted {
+        color: var(--muted);
+      }
+      code {
+        background: #2a1f2f;
+        padding: 1px 6px;
+        border-radius: 6px;
+      }
+      .jam {
+        border-left: 5px solid var(--accent2);
+      }
+      .tag {
+        font-size: 12px;
+        font-weight: 900;
+        padding: 2px 8px;
+        border-radius: 999px;
+        background: #203f33;
+        color: #9ff0c6;
+      }
+      .tag.off {
+        background: #3f1f3a;
+        color: #ffaee8;
+      }
+      .stars button {
+        background: none;
+        border: 0;
+        font-size: 20px;
+        cursor: pointer;
+        padding: 0 2px;
+      }
+      .emojis {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+      .emojis button {
+        font-size: 22px;
+        background: var(--panel2);
+        border: 2px solid transparent;
+        border-radius: 10px;
+        cursor: pointer;
+        padding: 4px 7px;
+      }
+      .emojis button.on {
+        border-color: var(--accent);
+      }
+    </style>
+  </head>
+  <body>
+    <header class="top">
+      <div class="logo">💬 Fizz Community</div>
+      <nav class="nav" id="nav"></nav>
+      <div class="me" id="me"></div>
+    </header>
+    <main id="main"></main>
+    <script>
+      // ===== setup: paste your Firebase Realtime Database URL here so everyone on your site shares one community =====
+      const DATABASE_URL =
+        "https://customrpg-b5289-default-rtdb.firebaseio.com";
+      // ============================================================================================================
+      const $ = (s) => document.querySelector(s);
+      const h = (tag, props, ...kids) => {
+        const e = document.createElement(tag);
+        for (const [k, v] of Object.entries(props || {})) {
+          if (v == null || v === false) continue;
+          if (k === "text") e.textContent = v;
+          else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+          else if (k === "style") Object.assign(e.style, v);
+          else e.setAttribute(k, v);
+        }
+        for (const c of kids.flat())
+          if (c != null && c !== false) e.append(c.nodeType ? c : String(c));
+        return e;
+      };
+      const store = {
+        get: (k) => {
+          try {
+            return JSON.parse(localStorage.getItem("fizzc:" + k));
+          } catch (e) {
+            return null;
+          }
+        },
+        set: (k, v) => {
+          try {
+            localStorage.setItem("fizzc:" + k, JSON.stringify(v));
+          } catch (e) {
+            /* */
+          }
+        },
+      };
+      const db = () =>
+        (
+          DATABASE_URL ||
+          new URLSearchParams(location.search).get("db") ||
+          store.get("db") ||
+          ""
+        ).replace(/\/+$/, "");
+      const api = async (path, method, body) => {
+        const r = await fetch(`${db()}/fizz/${path}.json`, {
+          method: method || "GET",
+          body: body === undefined ? undefined : JSON.stringify(body),
+        });
+        if (!r.ok)
+          throw new Error(
+            "Database said " +
+              r.status +
+              (r.status === 401 ? " (check the Rules)" : ""),
+          );
+        return r.json();
+      };
+      const uid =
+        store.get("uid") ||
+        (() => {
+          const v = Math.random().toString(36).slice(2, 11);
+          store.set("uid", v);
+          return v;
+        })();
+      let me = store.get("me") || {
+        name: "Player " + uid.slice(0, 3).toUpperCase(),
+        emoji: "🙂",
+        color: "#ff4f5a",
+        bio: "",
+      };
+      let tab = "games",
+        chatES = null;
+      const EMOJI = [
+        "🙂",
+        "😎",
+        "🤖",
+        "👾",
+        "🐱",
+        "🐸",
+        "🦊",
+        "🐼",
+        "👻",
+        "🎃",
+        "🍌",
+        "🔥",
+        "⭐",
+        "🧙",
+        "🦖",
+        "🍕",
+      ];
+      const COLORS = [
+        "#ff4f5a",
+        "#ffb347",
+        "#ffd166",
+        "#7ed957",
+        "#5cc8ff",
+        "#b38cff",
+        "#ff7ab0",
+        "#9aa5b1",
+      ];
+      const avatar = (u, size) =>
+        h(
+          "div",
+          {
+            class: "av",
+            style: {
+              background: (u && u.color) || "#555",
+              width: (size || 34) + "px",
+              height: (size || 34) + "px",
+            },
+          },
+          (u && u.emoji) || "🙂",
+        );
+      const ago = (t) => {
+        const s = Math.max(1, Math.round((Date.now() - t) / 1000));
+        return s < 60
+          ? s + "s ago"
+          : s < 3600
+            ? Math.round(s / 60) + "m ago"
+            : s < 86400
+              ? Math.round(s / 3600) + "h ago"
+              : Math.round(s / 86400) + "d ago";
+      };
+      function nav() {
+        $("#nav").replaceChildren(
+          ...[
+            ["games", "🎮 Games"],
+            ["jams", "🏆 Game jams"],
+            ["chat", "💬 Chat"],
+            ["people", "👥 Makers"],
+          ].map(([k, l]) =>
+            h("button", {
+              class: k === tab ? "on" : "",
+              text: l,
+              onclick: () => {
+                tab = k;
+                render();
+              },
+            }),
+          ),
+        );
+        $("#me").replaceChildren(avatar(me), h("span", { text: me.name }));
+        $("#me").onclick = () => {
+          tab = "profile";
+          render();
+        };
+      }
+      async function saveMe() {
+        store.set("me", me);
+        try {
+          await api(
+            "community/users/" + uid,
+            "PUT",
+            Object.assign({}, me, { t: Date.now() }),
+          );
+        } catch (e) {
+          /* offline */
+        }
+      }
+      function render() {
+        if (chatES) {
+          chatES.close();
+          chatES = null;
+        }
+        nav();
+        const m = $("#main");
+        m.innerHTML = "";
+        if (!db()) return setup(m);
+        ({ games, jams, chat, people, profile })
+          [tab](m)
+          .catch((e) =>
+            m.append(
+              h("p", {
+                class: "muted",
+                text:
+                  "Could not load: " +
+                  e.message +
+                  ". Online features are blocked inside some previews: open this page from your own website.",
+              }),
+            ),
+          );
+      }
+      function setup(m) {
+        m.append(
+          h(
+            "div",
+            { class: "card setup" },
+            h("h2", { text: "Connect a free Firebase database" }),
+            h("p", {
+              text: "The community lives in a Firebase Realtime Database (free). Make one at console.firebase.google.com › Build › Realtime Database, then paste its address here. To share one community with everyone, the site owner pastes it into DATABASE_URL at the top of community.html.",
+            }),
+            h("label", { text: "Database URL" }),
+            h("input", {
+              id: "dbin",
+              placeholder: "https://your-project-default-rtdb.firebaseio.com",
+            }),
+            h(
+              "div",
+              { class: "row" },
+              h("button", {
+                class: "btn primary",
+                text: "Connect",
+                onclick: () => {
+                  const v = $("#dbin").value.trim();
+                  if (!/^https:\/\//.test(v))
+                    return alert("That does not look like a database address.");
+                  store.set("db", v);
+                  render();
+                },
+              }),
+            ),
+          ),
+        );
+      }
+      async function games(m) {
+        m.append(
+          h("h1", { text: "🎮 Games made with Fizz" }),
+          h("p", {
+            class: "muted",
+            text: "Publish yours from Fizz Studio: Tools › Publish online.",
+          }),
+        );
+        const list = await api("published", "GET");
+        const grid = h("div", { class: "grid" });
+        m.append(grid);
+        const items = Object.entries(list || {})
+          .map(([id, g]) => Object.assign({ id }, g))
+          .sort((a, b) => (b.updated || 0) - (a.updated || 0));
+        if (!items.length)
+          grid.append(
+            h("p", { class: "muted", text: "No games yet. Be the first!" }),
+          );
+        for (const g of items) {
+          const likes = g.likes ? Object.keys(g.likes).length : 0,
+            liked = g.likes && g.likes[uid];
+          grid.append(
+            h(
+              "div",
+              { class: "card game" },
+              h("b", { text: g.name || "Untitled" }),
+              h("div", {
+                class: "by",
+                text: `by ${g.author || "someone"} · ${g.updated ? ago(g.updated) : ""} · ▶ ${g.plays || 0} plays`,
+              }),
+              h(
+                "div",
+                { class: "row" },
+                h("a", {
+                  class: "btn primary",
+                  href: `play.html?game=${encodeURIComponent(g.id)}&db=${encodeURIComponent(db())}`,
+                  target: "_blank",
+                  text: "▶ Play",
+                }),
+                h("button", {
+                  class: "btn",
+                  text: (liked ? "❤️ " : "🤍 ") + likes,
+                  onclick: async (e) => {
+                    await api(
+                      `published/${g.id}/likes/${uid}`,
+                      liked ? "DELETE" : "PUT",
+                      liked ? undefined : true,
+                    );
+                    render();
+                  },
+                }),
+              ),
+            ),
+          );
+        }
+      }
+      async function jams(m) {
+        m.append(
+          h("h1", { text: "🏆 Game jams" }),
+          h("p", {
+            class: "muted",
+            text: "Make a game about a theme before the deadline, then everyone votes.",
+          }),
+        );
+        const form = h(
+          "div",
+          { class: "card", style: { marginBottom: "16px" } },
+          h("h2", { text: "Start a jam" }),
+          h("label", { text: "Name" }),
+          h("input", { id: "jn", placeholder: "Spooky Week Jam" }),
+          h("label", { text: "Theme" }),
+          h("input", { id: "jt", placeholder: "Only one button" }),
+          h("label", { text: "Ends on" }),
+          h("input", { id: "je", type: "date" }),
+          h("label", { text: "Rules" }),
+          h("textarea", {
+            id: "jr",
+            placeholder:
+              "Made in Fizz Studio. Any assets you are allowed to use.",
+          }),
+          h(
+            "div",
+            { class: "row" },
+            h("button", {
+              class: "btn primary",
+              text: "Start jam",
+              onclick: async () => {
+                const n = $("#jn").value.trim(),
+                  t = $("#jt").value.trim(),
+                  e = $("#je").value;
+                if (!n || !t || !e)
+                  return alert("Give the jam a name, a theme and an end date.");
+                await api("community/jams", "POST", {
+                  name: n,
+                  theme: t,
+                  ends: new Date(e + "T23:59:59").getTime(),
+                  rules: $("#jr").value.trim(),
+                  host: me.name,
+                  hostId: uid,
+                  t: Date.now(),
+                });
+                render();
+              },
+            }),
+          ),
+        );
+        m.append(form);
+        const [list, pub] = await Promise.all([
+          api("community/jams", "GET"),
+          api("published", "GET"),
+        ]);
+        const mine = Object.entries(pub || {}).map(([id, g]) => ({
+          id,
+          name: g.name,
+        }));
+        for (const [id, j] of Object.entries(list || {}).sort(
+          (a, b) => b[1].t - a[1].t,
+        )) {
+          const open = Date.now() < j.ends,
+            subs = Object.entries(j.entries || {});
+          const box = h(
+            "div",
+            { class: "card jam", style: { marginBottom: "14px" } },
+            h(
+              "div",
+              { class: "row", style: { marginTop: 0 } },
+              h("h2", { text: j.name, style: { margin: 0 } }),
+              h("span", {
+                class: "tag" + (open ? "" : " off"),
+                text: open
+                  ? "Open until " + new Date(j.ends).toLocaleDateString()
+                  : "Voting & results",
+              }),
+            ),
+            h("p", {}, "Theme: ", h("b", { text: j.theme })),
+            j.rules ? h("p", { class: "muted", text: j.rules }) : "",
+            h("p", {
+              class: "muted",
+              text: "Hosted by " + (j.host || "someone"),
+            }),
+          );
+          const ranked = subs
+            .map(([gid, e]) => {
+              const votes = Object.values(e.votes || {});
+              return {
+                gid,
+                e,
+                avg: votes.length
+                  ? votes.reduce((a, b) => a + b, 0) / votes.length
+                  : 0,
+                n: votes.length,
+              };
+            })
+            .sort((a, b) => b.avg - a.avg);
+          for (const r of ranked)
+            box.append(
+              h(
+                "div",
+                { class: "row" },
+                h("b", { text: r.e.name }),
+                h("span", {
+                  class: "muted",
+                  text: `by ${r.e.by} · ⭐ ${r.avg.toFixed(1)} (${r.n})`,
+                }),
+                h("a", {
+                  class: "btn",
+                  href: `play.html?game=${encodeURIComponent(r.gid)}&db=${encodeURIComponent(db())}`,
+                  target: "_blank",
+                  text: "▶ Play",
+                }),
+                h(
+                  "span",
+                  { class: "stars" },
+                  ...[1, 2, 3, 4, 5].map((s) =>
+                    h("button", {
+                      title: s + " stars",
+                      text: r.e.votes && r.e.votes[uid] >= s ? "★" : "☆",
+                      onclick: async () => {
+                        await api(
+                          `community/jams/${id}/entries/${r.gid}/votes/${uid}`,
+                          "PUT",
+                          s,
+                        );
+                        render();
+                      },
+                    }),
+                  ),
+                ),
+              ),
+            );
+          if (open) {
+            const sel = h(
+              "select",
+              {},
+              h("option", { value: "", text: "Submit a published game…" }),
+              ...mine.map((g) => h("option", { value: g.id, text: g.name })),
+            );
+            box.append(
+              h(
+                "div",
+                { class: "row" },
+                sel,
+                h("button", {
+                  class: "btn primary",
+                  text: "Submit",
+                  onclick: async () => {
+                    const g = mine.find((x) => x.id === sel.value);
+                    if (!g) return;
+                    await api(`community/jams/${id}/entries/${g.id}`, "PATCH", {
+                      name: g.name,
+                      by: me.name,
+                      byId: uid,
+                      t: Date.now(),
+                    });
+                    render();
+                  },
+                }),
+              ),
+            );
+          }
+          m.append(box);
+        }
+      }
+      async function chat(m) {
+        m.append(h("h1", { text: "💬 Chat" }));
+        const msgs = h("div", { class: "msgs" }),
+          inp = h("input", {
+            placeholder: "Say something nice…",
+            maxlength: 400,
+          });
+        const send = async () => {
+          const t = inp.value.trim();
+          if (!t) return;
+          inp.value = "";
+          await api("community/chat", "POST", {
+            by: me.name,
+            uid,
+            emoji: me.emoji,
+            color: me.color,
+            text: t.slice(0, 400),
+            t: Date.now(),
+          });
+        };
+        inp.addEventListener("keydown", (e) => {
+          if (e.key === "Enter") send();
+        });
+        m.append(
+          h(
+            "div",
+            { class: "card chat" },
+            msgs,
+            h(
+              "div",
+              { class: "send" },
+              inp,
+              h("button", {
+                class: "btn primary",
+                text: "Send",
+                onclick: send,
+              }),
+            ),
+          ),
+        );
+        const all = {};
+        const draw = () => {
+          const atBottom =
+            msgs.scrollHeight - msgs.scrollTop - msgs.clientHeight < 60;
+          msgs.replaceChildren(
+            ...Object.values(all)
+              .sort((a, b) => a.t - b.t)
+              .slice(-150)
+              .map((x) =>
+                h(
+                  "div",
+                  { class: "msg" },
+                  avatar(x, 30),
+                  h(
+                    "div",
+                    { class: "b" },
+                    h("div", {
+                      class: "n",
+                      text: `${x.by} · ${ago(x.t)}`,
+                      style: { color: x.color },
+                    }),
+                    h("div", { class: "t", text: x.text }),
+                  ),
+                ),
+              ),
+          );
+          if (atBottom) msgs.scrollTop = 1e9;
+        };
+        chatES = new EventSource(
+          `${db()}/fizz/community/chat.json?orderBy="$key"&limitToLast=150`,
+        );
+        const on = (ev) => {
+          const d = JSON.parse(ev.data);
+          if (d.path === "/") Object.assign(all, d.data || {});
+          else if (d.data) all[d.path.slice(1)] = d.data;
+          draw();
+        };
+        chatES.addEventListener("put", on);
+        chatES.addEventListener("patch", on);
+      }
+      async function people(m) {
+        m.append(h("h1", { text: "👥 Makers" }));
+        const users = await api("community/users", "GET"),
+          grid = h("div", { class: "grid" });
+        m.append(grid);
+        for (const u of Object.values(users || {}).sort(
+          (a, b) => (b.t || 0) - (a.t || 0),
+        ))
+          grid.append(
+            h(
+              "div",
+              { class: "card", style: { display: "flex", gap: "12px" } },
+              avatar(u, 48),
+              h(
+                "div",
+                {},
+                h("b", { text: u.name }),
+                h("div", { class: "muted", text: u.bio || "No bio yet." }),
+                h("div", {
+                  class: "muted",
+                  text: "Seen " + ago(u.t || Date.now()),
+                }),
+              ),
+            ),
+          );
+      }
+      async function profile(m) {
+        m.append(h("h1", { text: "Your profile" }));
+        const ems = h(
+          "div",
+          { class: "emojis" },
+          ...EMOJI.map((e) =>
+            h("button", {
+              class: e === me.emoji ? "on" : "",
+              text: e,
+              onclick: () => {
+                me.emoji = e;
+                render();
+              },
+            }),
+          ),
+        );
+        const cols = h(
+          "div",
+          { class: "emojis" },
+          ...COLORS.map((c) =>
+            h("button", {
+              class: c === me.color ? "on" : "",
+              style: { background: c, width: "34px", height: "34px" },
+              onclick: () => {
+                me.color = c;
+                render();
+              },
+            }),
+          ),
+        );
+        m.append(
+          h(
+            "div",
+            { class: "card", style: { maxWidth: "560px" } },
+            h(
+              "div",
+              { class: "row", style: { marginTop: 0 } },
+              avatar(me, 64),
+              h("h2", { text: me.name, style: { margin: 0 } }),
+            ),
+            h("label", { text: "Name" }),
+            h("input", { id: "pn", value: me.name, maxlength: 30 }),
+            h("label", { text: "Picture" }),
+            ems,
+            h("label", { text: "Color" }),
+            cols,
+            h("label", { text: "About you" }),
+            h("textarea", { id: "pb", maxlength: 200 }, me.bio || ""),
+            h(
+              "div",
+              { class: "row" },
+              h("button", {
+                class: "btn primary",
+                text: "Save",
+                onclick: async () => {
+                  me.name = $("#pn").value.trim().slice(0, 30) || me.name;
+                  me.bio = $("#pb").value.trim().slice(0, 200);
+                  await saveMe();
+                  tab = "people";
+                  render();
+                },
+              }),
+              h("button", {
+                class: "btn",
+                text: "Disconnect database",
+                onclick: () => {
+                  store.set("db", "");
+                  render();
+                },
+              }),
+            ),
+          ),
+        );
+      }
+      render();
+      if (db()) saveMe();
+    </script>
+  </body>
+</html>
