@@ -821,12 +821,49 @@ function objectMenu(o) {
     { label: o.active === false ? 'Show (make active)' : 'Hide (make inactive)', icon: 'eye', action: () => { o.active = o.active === false; refreshNode(o); renderAll(); commit(); } },
     { sep: true },
     { label: 'Add child', icon: 'plus', submenu: addMenuItems(o.id) },
+    ...(isModelObj(o) ? [{ label: 'Break into parts…', icon: 'model', desc: 'Pull out a door, window or any piece as its own object', action: () => breakApart(o) }] : []),
     { label: 'Make prefab', icon: 'prefab', desc: 'Save a copy you can spawn from code', action: () => makePrefab(o.id) },
     { label: 'Put in Backpack', icon: 'folder', desc: 'Keep a copy you can use in any project', action: () => putInBackpack(o.id) },
     { label: 'Move to top level', icon: 'chevr', disabled: !o.parent, action: () => moveObject(o.id, null, 'in') },
     { sep: true },
     { label: 'Delete', icon: 'trash', shortcut: 'Del', action: deleteSelected }
   ];
+}
+function isModelObj(o) { const mr = U.comp(o, 'MeshRenderer'); return !!(mr && mr.shape === 'model' && mr.model && !String(mr.model).split('::')[1]?.match(/^[^-]/)); }
+/* Break a model into its pieces: each chosen piece becomes its own child object (so a door can get the Door component). */
+async function breakApart(o) {
+  const mr = U.comp(o, 'MeshRenderer'); if (!mr || S.playing) return;
+  const [base, spec0] = String(mr.model).split('::');
+  const removed = spec0 && spec0[0] === '-' ? spec0.slice(1).split(',').filter(Boolean) : [];
+  let tpl; try { tpl = await Fizz.Assets.loadModel(base); } catch (e) { toast('That model hasn\'t loaded', true); return; }
+  if (tpl.skinned) { toast('Animated characters can\'t be broken into parts', true); return; }
+  const parts = Fizz.Assets.modelParts(tpl).filter(p => !removed.includes(p.path));
+  if (parts.length < 2) { toast(removed.length ? 'There are no more parts to pull out' : 'This model is one single piece, so it can\'t be split. Look in the pack for a separate door model.', true); return; }
+  const search = h('input', { class: 'in', placeholder: 'Search parts, e.g. door', style: { marginBottom: '8px' } });
+  const checks = [];
+  const list = h('div', { style: { maxHeight: '320px', overflow: 'auto', display: 'grid', gap: '4px' } }, parts.map(p => {
+    const cb = h('input', { type: 'checkbox' }); if (/door|gate|window|lid|drawer|hatch/i.test(p.name)) cb.checked = true;
+    checks.push({ cb, p });
+    return h('label', { style: { display: 'flex', gap: '8px', alignItems: 'center', cursor: 'pointer' }, 'data-n': p.name.toLowerCase() }, cb, h('span', { text: p.name }));
+  }));
+  search.addEventListener('input', () => { const q = search.value.toLowerCase(); Array.from(list.children).forEach(l => { l.style.display = l.dataset.n.includes(q) ? '' : 'none'; }); });
+  const r = await modal('Break "' + o.name + '" into parts', 'Tick the pieces to pull out. Each one becomes its own object inside "' + o.name + '", so you can move it or add a Door component to it. Doors, gates and windows are ticked for you.', [{ label: 'Cancel', value: null }, { label: 'Pull out all', value: 'all' }, { label: 'Pull out ticked', value: 'ok', primary: true }], h('div', {}, search, list));
+  if (!r) return;
+  const chosen = r === 'all' ? parts : checks.filter(x => x.cb.checked).map(x => x.p);
+  if (!chosen.length) { toast('Tick at least one part', true); return; }
+  const made = [];
+  for (const p of chosen) {
+    const pt = Fizz.Assets.modelSync(base + '::' + p.path); if (!pt) continue;
+    const c = Fizz.newObject(uniqueName(p.name), [{ type: 'MeshRenderer', shape: 'model', model: base + '::' + p.path, color: mr.color || '#ffffff' }, { type: 'Collider', shape: 'box' }]);
+    const pc = pt.partCenter || { x: 0, y: 0, z: 0 };
+    c.transform.position = [pc.x, pc.y, pc.z].map(v => Math.round(v * 1000) / 1000);
+    insertObject(c, o.id); made.push(c);
+  }
+  mr.model = base + '::-' + removed.concat(chosen.map(p => p.path)).join(',');
+  const col = U.comp(o, 'Collider');
+  if (col && !U.comp(o, 'Rigidbody') && col.shape !== 'mesh') col.shape = 'mesh';
+  refreshNode(o); renderAll(); if (made[0]) select(made[0].id); commit();
+  toast(`Pulled out ${made.length} part${made.length === 1 ? '' : 's'}. Select one and Add component › Door to make it open.`);
 }
 function addMenuItems(parent) {
   const A = (label, kind, ic, desc) => ({ label, icon: ic, desc, action: () => { const o = addObject(kind, { parent }); if (parent && o) { o.transform.position = [0, 1, 0]; refreshNode(o); select(o.id); } } });
@@ -1169,7 +1206,7 @@ function fieldRow(o, c, f, root) {
     case 'textarea': { input = h('textarea', { class: 'in', placeholder: f.hint || null }); input.value = c[f.k] || ''; input.addEventListener('input', () => set(input.value, false)); input.addEventListener('change', () => set(input.value, true)); break; }
     case 'asset': {
       const list = (S.project.assets || []).filter(a => a.type === f.asset);
-      input = h('select', { class: 'in' }, h('option', { value: '', text: list.length ? 'None' : (f.asset === 'model' ? 'No models yet — import one' : 'None — import a picture') }), list.map(a => h('option', { value: a.id, text: a.name, selected: c[f.k] === a.id ? true : null })));
+      input = h('select', { class: 'in' }, h('option', { value: '', text: list.length ? 'None' : (f.asset === 'model' ? 'No models yet — import one' : 'None — import a picture') }), list.map(a => h('option', { value: a.id, text: a.name, selected: String(c[f.k] || '').split('::')[0] === a.id ? true : null })));
       input.addEventListener('change', () => { set(input.value || null); if (f.asset === 'texture' && input.value && c.color === '#e9e2d6') { c.color = '#ffffff'; refreshNode(o); } });
       break;
     }
@@ -1266,7 +1303,7 @@ function kitField(o, c, f, root, set) {
     case 'picture': return row(pictureInput(c[f.k], v => { if (root.type === 'MeshRenderer' && v && c.color === '#e9e2d6') c.color = '#ffffff'; set(v); }, f.k === 'texture'));
     case 'video': {
       const list = (S.project.assets || []).filter(a => a.type === 'video');
-      const sel = h('select', { class: 'in' }, h('option', { value: '', text: list.length ? '(none)' : 'No videos yet' }), list.map(a => h('option', { value: a.id, text: a.name, selected: c[f.k] === a.id ? true : null })), h('option', { value: '__up', text: 'Upload a video…' }));
+      const sel = h('select', { class: 'in' }, h('option', { value: '', text: list.length ? '(none)' : 'No videos yet' }), list.map(a => h('option', { value: a.id, text: a.name, selected: String(c[f.k] || '').split('::')[0] === a.id ? true : null })), h('option', { value: '__up', text: 'Upload a video…' }));
       sel.addEventListener('change', async () => { if (sel.value === '__up') { const fl = await pickFile('video/*'); if (!fl) { renderInspector(); return; } const ext = (fl.name.split('.').pop() || 'mp4').toLowerCase(); const a = addAsset(fl.name, 'video', ext, await bytesToDataURL(await fl.arrayBuffer(), MIME[ext] || 'video/mp4'), fl.size); Fizz.Assets.setProject(S.project); markDirty(); set(a.id); renderBottom(); } else set(sel.value); });
       return row(sel);
     }
@@ -2579,6 +2616,6 @@ function boot() {
   });
 }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
-window.FizzStudio = { S, V, select, startPlay, stopPlay, loadProject, addObject, importFiles, openScript, showHub, hideHub, exportGame, openLibrary, insertList, playInNewTab,
+window.FizzStudio = { S, V, select, breakApart, startPlay, stopPlay, loadProject, addObject, importFiles, openScript, showHub, hideHub, exportGame, openLibrary, insertList, playInNewTab,
   ed: { card, numInput, h, icon, toast, modal, askText, confirmBox, showMenu, commit, renderAll, renderInspector, renderBottom, renderTree, objs, byId, scene, insertList, select, uniqueName, addAsset, saveFile, refreshNode, startPlay, stopPlay, spawnPoint, log, markDirty, rebuildScene, bytesToDataURL, pickFile, importPicture, safeName, newStory, cloneSubtree, Store, get THREE() { return THREE; }, get project() { return S.project; } } };
 })();
