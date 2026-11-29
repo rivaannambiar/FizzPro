@@ -1159,7 +1159,8 @@ function FizzKitModule(Fizz) {
       const q = new THREE.Quaternion(); o.node.getWorldQuaternion(q);
       const right = new THREE.Vector3(1, 0, 0).applyQuaternion(q);
       const s = o.node.getWorldScale(new THREE.Vector3());
-      st.halfW = Math.max(0.2, (U.comp(o.data, 'MeshRenderer') ? 0.5 * Math.abs(s.x) : size.x / 2));
+      const mr0 = U.comp(o.data, 'MeshRenderer'), mt0 = mr0 && mr0.shape === 'model' && mr0.model ? Fizz.Assets.modelSync(mr0.model) : null;
+      st.halfW = Math.max(0.2, mt0 ? mt0.size.x * Math.abs(s.x) / 2 : (mr0 ? 0.5 * Math.abs(s.x) : size.x / 2));
       st.right = right; st.height = size.y || 2;
       st.sign = c.hinge === 'right' ? -1 : 1;
       apply(rt, o, c, st);
