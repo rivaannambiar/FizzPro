@@ -821,6 +821,8 @@ function objectMenu(o) {
     { label: o.active === false ? 'Show (make active)' : 'Hide (make inactive)', icon: 'eye', action: () => { o.active = o.active === false; refreshNode(o); renderAll(); commit(); } },
     { sep: true },
     { label: 'Add child', icon: 'plus', submenu: addMenuItems(o.id) },
+    ...(isModelObj(o) && cutBoxOf(o) ? [{ label: 'Cut out what\'s in the Cut Box', icon: 'model', desc: 'Turns everything inside the red box into its own object', action: () => cutBoxApply(o) }] : []),
+    ...(isModelObj(o) ? [{ label: 'Add a Cut Box', icon: 'cube', desc: 'Cut a door or any piece out of a solid model', action: () => cutBoxStart(o) }] : []),
     ...(isModelObj(o) ? [{ label: 'Break into parts…', icon: 'model', desc: 'Pull out a door, window or any piece as its own object', action: () => breakApart(o) }] : []),
     { label: 'Make prefab', icon: 'prefab', desc: 'Save a copy you can spawn from code', action: () => makePrefab(o.id) },
     { label: 'Put in Backpack', icon: 'folder', desc: 'Keep a copy you can use in any project', action: () => putInBackpack(o.id) },
@@ -838,7 +840,10 @@ async function breakApart(o) {
   let tpl; try { tpl = await Fizz.Assets.loadModel(base); } catch (e) { toast('That model hasn\'t loaded', true); return; }
   if (tpl.skinned) { toast('Animated characters can\'t be broken into parts', true); return; }
   const parts = Fizz.Assets.modelParts(tpl).filter(p => !removed.includes(p.path));
-  if (parts.length < 2) { toast(removed.length ? 'There are no more parts to pull out' : 'This model is one single piece, so it can\'t be split. Look in the pack for a separate door model.', true); return; }
+  if (parts.length < 2) {
+    if (await confirmBox(removed.length ? 'No more separate parts' : 'This model is one solid piece', 'No problem: Fizz will add a red Cut Box. Move and resize it so it covers the door (or any piece), then right-click "' + o.name + '" and choose "Cut out what\'s in the Cut Box".', 'Add a Cut Box')) cutBoxStart(o);
+    return;
+  }
   const search = h('input', { class: 'in', placeholder: 'Search parts, e.g. door', style: { marginBottom: '8px' } });
   const checks = [];
   const list = h('div', { style: { maxHeight: '320px', overflow: 'auto', display: 'grid', gap: '4px' } }, parts.map(p => {
@@ -864,6 +869,45 @@ async function breakApart(o) {
   if (col && !U.comp(o, 'Rigidbody') && col.shape !== 'mesh') col.shape = 'mesh';
   refreshNode(o); renderAll(); if (made[0]) select(made[0].id); commit();
   toast(`Pulled out ${made.length} part${made.length === 1 ? '' : 's'}. Select one and Add component › Door to make it open.`);
+}
+function cutBoxOf(o) { return objs().find(x => x.parent === o.id && /^Cut Box/.test(x.name)) || null; }
+function cutBoxStart(o) {
+  if (S.playing) return;
+  const old = cutBoxOf(o); if (old) { select(old.id); toast('Move and resize the red Cut Box so it covers the piece'); return; }
+  const mr = U.comp(o, 'MeshRenderer'); const tpl = Fizz.Assets.modelSync(mr.model);
+  const ps = o.transform.scale.map(v => Math.abs(+v) || 1);
+  const size = tpl ? tpl.size : { x: 4, y: 3, z: 4 }, ctr = tpl ? tpl.center : { x: 0, y: 1.5, z: 0 };
+  const want = [1.1, Math.min(2.2, size.y * ps[1] * 0.9), 0.6];
+  const sc = want.map((v, i) => Math.round(v / ps[i] * 1000) / 1000);
+  const pos = [ctr.x, ctr.y - size.y / 2 + sc[1] / 2, ctr.z + size.z / 2].map(v => Math.round(v * 1000) / 1000);
+  const c = Fizz.newObject('Cut Box', [{ type: 'MeshRenderer', shape: 'cube', color: '#ff4f5a', style: 'glass', opacity: 0.45 }], { position: pos, scale: sc });
+  insertObject(c, o.id); renderAll(); select(c.id); commit();
+  toast('Move and resize the red Cut Box so it covers the door. Then right-click "' + o.name + '" › Cut out what\'s in the Cut Box');
+}
+function cutBoxApply(o) {
+  if (S.playing) return;
+  const cb = cutBoxOf(o); if (!cb) { cutBoxStart(o); return; }
+  const mr = U.comp(o, 'MeshRenderer'); const [base, spec0] = String(mr.model).split('::');
+  const p = cb.transform.position.map(Number), sc = cb.transform.scale.map(v => Math.abs(+v) || 1);
+  const r3 = v => Math.round(v * 1000) / 1000;
+  const tok = 'b(' + [p[0] - sc[0] / 2, p[1] - sc[1] / 2, p[2] - sc[2] / 2, p[0] + sc[0] / 2, p[1] + sc[1] / 2, p[2] + sc[2] / 2].map(r3).join(' ') + ')';
+  const prev = spec0 && spec0[0] === '-' ? spec0.slice(1) : '';
+  // the piece = what's in the box, from the model as it is now (so earlier cuts stay out)
+  const pieceId = prev ? null : base + '::' + tok;
+  let pt = pieceId ? Fizz.Assets.modelSync(pieceId) : null;
+  if (prev) { const all = Fizz.Assets.modelSync(base + '::' + tok); pt = all; }
+  if (!pt) { toast('Nothing of the model is inside the red box. Move it over the door and try again.', true); return; }
+  const n = objs().filter(x => x.parent === o.id && /^Piece/.test(x.name)).length;
+  const c = Fizz.newObject(uniqueName(n ? 'Piece ' + (n + 1) : 'Piece'), [{ type: 'MeshRenderer', shape: 'model', model: base + '::' + tok, color: mr.color || '#ffffff' }, { type: 'Collider', shape: 'box' }]);
+  const pc = pt.partCenter || { x: 0, y: 0, z: 0 };
+  c.transform.position = [pc.x, pc.y, pc.z].map(r3);
+  // remove the cut box, add the piece, cut the hole in the model
+  scene().objects = objs().filter(x => x.id !== cb.id); const nd = V.nodes.get(cb.id); if (nd && nd.parent) nd.parent.remove(nd); V.nodes.delete(cb.id);
+  insertObject(c, o.id);
+  mr.model = base + '::-' + (prev ? prev + ',' : '') + tok;
+  const col = U.comp(o, 'Collider'); if (col && !U.comp(o, 'Rigidbody') && col.shape !== 'mesh') col.shape = 'mesh';
+  refreshNode(o); renderAll(); select(c.id); commit();
+  toast('Cut out "' + c.name + '". Rename it, then Add component › Door to make it open.');
 }
 function addMenuItems(parent) {
   const A = (label, kind, ic, desc) => ({ label, icon: ic, desc, action: () => { const o = addObject(kind, { parent }); if (parent && o) { o.transform.position = [0, 1, 0]; refreshNode(o); select(o.id); } } });
@@ -2616,6 +2660,6 @@ function boot() {
   });
 }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
-window.FizzStudio = { S, V, select, breakApart, startPlay, stopPlay, loadProject, addObject, importFiles, openScript, showHub, hideHub, exportGame, openLibrary, insertList, playInNewTab,
+window.FizzStudio = { S, V, select, breakApart, cutBoxStart, cutBoxApply, startPlay, stopPlay, loadProject, addObject, importFiles, openScript, showHub, hideHub, exportGame, openLibrary, insertList, playInNewTab,
   ed: { card, numInput, h, icon, toast, modal, askText, confirmBox, showMenu, commit, renderAll, renderInspector, renderBottom, renderTree, objs, byId, scene, insertList, select, uniqueName, addAsset, saveFile, refreshNode, startPlay, stopPlay, spawnPoint, log, markDirty, rebuildScene, bytesToDataURL, pickFile, importPicture, safeName, newStory, cloneSubtree, Store, get THREE() { return THREE; }, get project() { return S.project; } } };
 })();
