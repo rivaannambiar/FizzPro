@@ -381,25 +381,89 @@ function FizzEngineModule(Fizz) {
       return [];
     },
     /** spec "p" = only that piece (centred on itself); spec "-p1,p2" = the model without those pieces. */
+    /** Parses a cut box token "b(x1 y1 z1 x2 y2 z2)" (model space) into a THREE.Box3, or null. */
+    _cutBox(tok) { const m = /^b\(([^)]*)\)$/.exec(tok); if (!m) return null; const v = m[1].trim().split(/\s+/).map(Number); if (v.length !== 6 || v.some(isNaN)) return null; const THREE = T(); return new THREE.Box3(new THREE.Vector3(v[0], v[1], v[2]), new THREE.Vector3(v[3], v[4], v[5])); },
+    /** Which triangles a cut box takes: whole connected pieces that are mostly inside it; if none, the triangles inside it. Returns Map(mesh -> Set of first-index). */
+    _boxPick(meshes, bx) {
+      const THREE = T(), pick = new Map(), loose = new Map();
+      const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), v = new THREE.Vector3();
+      let any = false;
+      for (const mesh of meshes) {
+        const g = mesh.geometry, pos = g.attributes.position; if (!pos) continue;
+        const n = g.index ? g.index.count : pos.count, at = i => g.index ? g.index.getX(i) : i, mw = mesh.matrixWorld;
+        // join vertices that sit in the same spot, so a box made of separate faces counts as one piece
+        const key = new Map(), par = new Int32Array(pos.count);
+        for (let i = 0; i < pos.count; i++) { v.fromBufferAttribute(pos, i); const k = Math.round(v.x * 1e4) + ',' + Math.round(v.y * 1e4) + ',' + Math.round(v.z * 1e4); if (key.has(k)) par[i] = key.get(k); else { key.set(k, i); par[i] = i; } }
+        const find = x => { while (par[x] !== x) { par[x] = par[par[x]]; x = par[x]; } return x; };
+        const join = (x, y) => { x = find(x); y = find(y); if (x !== y) par[x] = y; };
+        for (let i = 0; i + 2 < n; i += 3) { join(at(i), at(i + 1)); join(at(i), at(i + 2)); }
+        const isle = new Map(), inside = [];
+        for (let i = 0; i + 2 < n; i += 3) {
+          a.fromBufferAttribute(pos, at(i)).applyMatrix4(mw); b.fromBufferAttribute(pos, at(i + 1)).applyMatrix4(mw); c.fromBufferAttribute(pos, at(i + 2)).applyMatrix4(mw);
+          const inb = bx.containsPoint(a.add(b).add(c).multiplyScalar(1 / 3)); if (inb) inside.push(i);
+          const r = find(at(i)); const s = isle.get(r) || { t: 0, in: 0, tris: [] }; s.t++; if (inb) s.in++; s.tris.push(i); isle.set(r, s);
+        }
+        const set = new Set();
+        for (const s of isle.values()) if (s.in / s.t >= 0.5) s.tris.forEach(i => set.add(i));
+        if (set.size) any = true;
+        pick.set(mesh, set); loose.set(mesh, new Set(inside));
+      }
+      return any ? pick : loose;
+    },
+    /** Keeps the triangles (by first index) that keep(i) says yes to. Returns false if none are left. */
+    _keepTris(mesh, keep) {
+      const src = mesh.geometry, pos = src.attributes.position; if (!pos) return false;
+      const n = src.index ? src.index.count : pos.count, idxAt = i => src.index ? src.index.getX(i) : i;
+      const groups = src.groups && src.groups.length ? src.groups : [{ start: 0, count: n, materialIndex: 0 }];
+      const out = [], newGroups = [];
+      for (const g of groups) {
+        const st = out.length;
+        for (let i = g.start; i + 2 < Math.min(n, g.start + g.count); i += 3) if (keep(i)) out.push(idxAt(i), idxAt(i + 1), idxAt(i + 2));
+        if (out.length > st) newGroups.push({ start: st, count: out.length - st, materialIndex: g.materialIndex });
+      }
+      if (!out.length) return false;
+      if (out.length === n) return true;
+      const geo = src.clone(); geo.setIndex(out); geo.clearGroups();
+      if (src.groups && src.groups.length) newGroups.forEach(g => geo.addGroup(g.start, g.count, g.materialIndex));
+      const flat = geo.toNonIndexed(); geo.dispose();
+      flat.computeBoundingBox(); flat.computeBoundingSphere();
+      mesh.geometry = flat; return true;
+    },
+    /** spec "p" or "b(box)" = only that piece (centred on itself); spec "-p1,b(box),…" = the model without those pieces. */
     derivePart(tpl, spec) {
       const THREE = T();
       const c = this.cloneModel(tpl); c.updateMatrixWorld(true);
+      const meshes = []; c.traverse(m => { if (m.isMesh) meshes.push(m); });
       let root;
       if (spec[0] === '-') {
-        const nodes = spec.slice(1).split(',').filter(Boolean).map(p => this.nodeAt(c, p)).filter(Boolean);
+        const toks = spec.slice(1).split(/,(?![^(]*\))/).filter(Boolean);
+        const boxes = toks.map(t => this._cutBox(t)).filter(Boolean);
+        const nodes = toks.filter(t => !this._cutBox(t)).map(p => this.nodeAt(c, p)).filter(Boolean);
+        if (boxes.length) { const picks = boxes.map(bx => this._boxPick(meshes, bx)); meshes.forEach(m => { if (!this._keepTris(m, i => !picks.some(pk => pk.get(m) && pk.get(m).has(i)))) m.visible = false; }); }
         nodes.forEach(n => n.removeFromParent());
         root = c;
       } else {
-        const n = this.nodeAt(c, spec); if (!n) return null;
-        n.matrixWorld.decompose(n.position, n.quaternion, n.scale);
-        n.removeFromParent();
-        const box0 = new THREE.Box3().setFromObject(n);
+        const bx = this._cutBox(spec);
+        let piece;
+        if (bx) {
+          let any = false;
+          const pk = this._boxPick(meshes, bx); meshes.forEach(m => { const st = pk.get(m); if (st && st.size && this._keepTris(m, i => st.has(i))) any = true; else m.visible = false; });
+          if (!any) return null;
+          meshes.filter(m => !m.visible).forEach(m => m.removeFromParent());
+          piece = c;
+        } else {
+          const n = this.nodeAt(c, spec); if (!n) return null;
+          n.matrixWorld.decompose(n.position, n.quaternion, n.scale);
+          n.removeFromParent(); piece = n;
+        }
+        piece.updateMatrixWorld(true);
+        const box0 = new THREE.Box3().setFromObject(piece);
         const ctr = box0.isEmpty() ? new THREE.Vector3() : box0.getCenter(new THREE.Vector3());
-        n.position.sub(ctr);
-        root = new THREE.Group(); root.add(n); root.userData.partCenter = ctr;
+        piece.position.sub(ctr);
+        root = new THREE.Group(); root.add(piece); root.userData.partCenter = ctr;
       }
       root.updateMatrixWorld(true);
-      const box = new THREE.Box3().setFromObject(root);
+      const box = new THREE.Box3(); root.traverse(m => { if (m.isMesh && m.visible) box.expandByObject(m); });
       return { root, animations: spec[0] === '-' ? tpl.animations : [], size: box.isEmpty() ? new THREE.Vector3(1, 1, 1) : box.getSize(new THREE.Vector3()), center: box.isEmpty() ? new THREE.Vector3() : box.getCenter(new THREE.Vector3()), skinned: false, partCenter: root.userData.partCenter || null };
     },
     preload(project) {
