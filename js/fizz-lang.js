@@ -1326,7 +1326,7 @@ function FizzLangModule(Fizz) {
             if (fn) return yield* this.callUser(si, fn, args, ctx, node);
           }
           const cmd = this.findCommand(m);
-          if (cmd && !cmd.global) return cmd.fn(ctx, target, args, node, this);
+          if (cmd && (!cmd.global || cmd.member)) return cmd.fn(ctx, target, args, node, this);
           if (bare) {
             const v = env.getMember ? env.getMember(target, m, ctx) : NOT_FOUND;
             if (v !== NOT_FOUND) throw new FizzError(`This line just says \`${describeNode(callee)}\`, but doesn't do anything with it.`, node.line, node.col);
