@@ -501,6 +501,24 @@ function FizzKit2Module(Fizz) {
       const mo = talking ? (0.03 + 0.12 * Math.abs(Math.sin(rt.time * 13))) : 0.02;
       g.fillRect(cx - W * 0.18, cy + H * 0.12, W * 0.36, H * mo + 4);
       g.shadowBlur = 0;
+    } else if (kind === 'character' && Fizz.Maker) {
+      // a Character Maker person on the screen: blinks, and moves its mouth while it talks
+      const talking = !!o._talking || st.subs.some(s => t >= s.t && t < s.t + 2.2) || (st.showT < 2 && !!S.sound);
+      const mouthOpen = talking && Math.sin(rt.time * 14) > -0.1;
+      const blink = Math.sin(rt.time * 1.1 + 1) > 0.985;
+      const key = (mouthOpen ? 1 : 0) + (blink ? 2 : 0);
+      if (!st.charCv || st.charKey !== key || st.charShow !== S) {
+        st.charCv = st.charCv || document.createElement('canvas');
+        let params = S.character;
+        if (!params || typeof params !== 'object') { const pr = (Fizz.Maker.presets || []).find(x => L.sameText(x[0], S.preset || '')) || (Fizz.Maker.presets || [])[1]; params = pr ? pr[1] : {}; }
+        st.charCv.width = st.charCv.height = 256; Fizz.Maker.draw(st.charCv, params, { size: 256, mouthOpen, blink });
+        st.charKey = key; st.charShow = S;
+      }
+      const bg = g.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, S.bg || '#3a5f8f'); bg.addColorStop(1, '#0d1626');
+      g.fillStyle = bg; g.fillRect(0, 0, W, H);
+      const k = (H * 1.55) / 256, bob = talking ? Math.sin(rt.time * 7) * H * 0.008 : 0;
+      g.drawImage(st.charCv, W / 2 - 128 * k, H * 0.02 + bob, 256 * k, 256 * k);
+      if (S.text) { g.fillStyle = 'rgba(0,0,0,.65)'; g.fillRect(0, H * 0.84, W, H * 0.16); g.fillStyle = '#ffd23f'; g.font = `bold ${Math.floor(H * 0.08)}px "Fredoka", sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(String(S.text).split('\n')[0], W / 2, H * 0.92); }
     } else if (kind === 'off') {
       g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
     }
