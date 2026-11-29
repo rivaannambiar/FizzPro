@@ -1409,7 +1409,9 @@ function FizzKitModule(Fizz) {
     const cam = new THREE.PerspectiveCamera(40, rt.camera.aspect, 0.01, 100);
     const shade = new THREE.Mesh(new THREE.PlaneGeometry(100, 100), new THREE.MeshBasicMaterial({ color: '#000000', transparent: true, opacity: 0.72, depthWrite: false }));
     shade.position.z = -20; sc.add(shade);
-    const clone = o.node.clone(true);
+    // copy the object without its engine data (which can't be copied), then put that data back
+    const saved = []; o.node.traverse(n => { saved.push([n, n.userData, n.animations]); n.userData = {}; n.animations = []; });
+    let clone; try { clone = o.node.clone(true); } finally { saved.forEach(([n, u, a]) => { n.userData = u; n.animations = a; }); }
     clone.traverse(n => { if (n.isLight) n.visible = false; if (n.userData && n.userData.billboard) n.userData.billboard = 'none'; });
     clone.position.set(0, 0, 0); clone.rotation.set(0, 0, 0); clone.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(clone);
@@ -1432,7 +1434,7 @@ function FizzKitModule(Fizz) {
     o.node.visible = false;
     Fizz.Audio.play('whoosh', 0.5);
     rt.kit.inspect = { sc, cam, holder };
-    const m = K.openModal(rt, wrap, { clear: true, closeOnBack: false, onKey: k => { if (k === 'e') { m.close(); return true; } return false; }, onClose: () => { rt.kit.inspect = null; o.node.visible = o.visibleFlag; } });
+    const m = K.openModal(rt, wrap, { clear: true, closeOnBack: false, onKey: k => { if (k === 'e') { m.close(); return true; } return false; }, onClose: () => { rt.kit.inspect = null; o.node.visible = o.visibleFlag; rt.vm.broadcast('inspected ' + o.name); } });
   };
   K.hook('render', rt => {
     const ins = rt.kit && rt.kit.inspect;
