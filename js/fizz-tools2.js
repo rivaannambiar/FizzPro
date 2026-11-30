@@ -451,5 +451,5 @@ Fizz.EditorCards.push((F, card, pr) => {
   return card('share-settings', 'Share', 'globe', 'var(--sky)', body);
 });
 // the guided tour button, always on the start screen
-setTimeout(() => { try { const hub = document.getElementById('hub'); if (window.FizzStudio && hub) { const b = h('button', { class: 'btn primary', style: { position: 'fixed', right: '18px', bottom: '18px', zIndex: 50 }, onclick: () => { window.FizzStudio.hideHub(); setTimeout(T2.tutorial, 400); } }, '🎓 New here? Take the guided tour'); hub.appendChild(b); } } catch (e) { /* */ } }, 1500);
+setTimeout(() => { try { const hub = document.getElementById('hub'); if (window.FizzStudio && hub) { const b = h('button', { class: 'btn primary', style: { position: 'fixed', right: '18px', bottom: '18px', zIndex: 50 }, onclick: () => { window.FizzStudio.hideHub(); setTimeout(T2.tutorial, 400); } }, '🎓 New here? Take the guided tour'); hub.appendChild(b); const cm = h('a', { class: 'btn', href: 'community.html', target: '_blank', rel: 'noopener', style: { position: 'fixed', right: '18px', bottom: '70px', zIndex: 50, textDecoration: 'none' } }, '🌍 Community'); hub.appendChild(cm); } } catch (e) { /* */ } }, 1500);
 })();
