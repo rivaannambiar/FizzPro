@@ -1845,7 +1845,8 @@ function FizzKit2Module(Fizz) {
       n.sendT = 1 / U.clamp(+mp.rate || 8, 1, 20);
       const p = rt.player.node.getWorldPosition(new THREE.Vector3());
       const yaw = rt.player.ctrl ? rt.player.ctrl.yaw + Math.PI : rt.player.node.rotation.y;
-      const st = { name: n.name, x: +p.x.toFixed(2), y: +p.y.toFixed(2), z: +p.z.toFixed(2), r: +yaw.toFixed(2), s: rt.sceneId, c: n.color, t: Date.now() };
+      const half = rt.player.ctrl && rt.player.ctrl.height ? rt.player.ctrl.height / 2 : rt.worldScale(rt.player).y;
+      const st = { name: n.name, x: +p.x.toFixed(2), y: +p.y.toFixed(2), f: +(p.y - half).toFixed(2), z: +p.z.toFixed(2), r: +yaw.toFixed(2), s: rt.sceneId, c: n.color, t: Date.now() };
       const key = JSON.stringify([st.x, st.y, st.z, st.r, st.s]);
       if (key !== n.lastKey || Date.now() - (n.lastSent || 0) > 2500) { n.lastKey = key; n.lastSent = Date.now(); n.put('players/' + n.id, st); }
     }
@@ -1879,14 +1880,19 @@ function FizzKit2Module(Fizz) {
         const look = (mp.avatar || 'kid');
         const datas = Fizz.Library && Fizz.Library.characterObjects ? Fizz.Library.characterObjects(look, { color: ps.c, name: 'Net ' + (ps.name || pid) }) : [Fizz.newObject('Net ' + pid, [{ type: 'MeshRenderer', shape: 'capsule', color: ps.c || '#5cc8ff', style: 'toon' }])];
         for (const d of datas) d.components = d.components.filter(cc => cc.type !== 'Collider' && cc.type !== 'Rigidbody' && cc.type !== 'Script' && cc.type !== 'PlayerController');
-        const made = rt.instantiate(datas, new L.Vec(ps.x, ps.y - 1, ps.z), false);
-        av = { o: made[0], tag: el('div', 'fzk-tag', ps.name || 'Player'), cur: new THREE.Vector3(ps.x, ps.y - 1, ps.z), yaw: ps.r || 0 };
+        const feet0 = ps.f !== undefined ? ps.f : ps.y - 1;
+        const made = rt.instantiate(datas, new L.Vec(ps.x, feet0, ps.z), false);
+        // the character's main object sits at its hips: measure how far above its feet that is
+        made[0].node.updateMatrixWorld(true);
+        const bb = new THREE.Box3().setFromObject(made[0].node);
+        const foot = bb.isEmpty() ? 0 : Math.max(0, made[0].node.getWorldPosition(new THREE.Vector3()).y - bb.min.y);
+        av = { o: made[0], foot, tag: el('div', 'fzk-tag', ps.name || 'Player'), cur: new THREE.Vector3(ps.x, feet0 + foot, ps.z), yaw: ps.r || 0 };
         av.o.netId = pid; av.o.tag = 'NetPlayer';
         rt.kit.ui.appendChild(av.tag);
         n.avatars.set(pid, av);
       }
       if (!av.o.visibleFlag) rt.setVisible(av.o, true);
-      const target = new THREE.Vector3(ps.x, ps.y - 1, ps.z);
+      const target = new THREE.Vector3(ps.x, (ps.f !== undefined ? ps.f : ps.y - 1) + av.foot, ps.z);
       av.cur.lerp(target, 1 - Math.exp(-10 * dt));
       rt.setWorldPos(av.o, new L.Vec(av.cur.x, av.cur.y, av.cur.z));
       rt.setYaw(av.o, ps.r || 0, 1 - Math.exp(-10 * dt));
@@ -1897,7 +1903,7 @@ function FizzKit2Module(Fizz) {
     const r = rt.canvas.getBoundingClientRect();
     for (const av of n.avatars.values()) {
       if (!av.o.visible) { av.tag.style.display = 'none'; continue; }
-      const v = av.cur.clone(); v.y += 2.3; v.project(rt.camera);
+      const v = av.cur.clone(); v.y += 2.3 - (av.foot || 0); v.project(rt.camera);
       if (v.z > 1) { av.tag.style.display = 'none'; continue; }
       av.tag.style.display = '';
       av.tag.style.transform = `translate(${(v.x * 0.5 + 0.5) * r.width}px, ${(-v.y * 0.5 + 0.5) * r.height}px) translate(-50%, -100%)`;
