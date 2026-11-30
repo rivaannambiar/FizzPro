@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   const PAGES = [
-    ['Learn', [['index.html', 'Start here'], ['language.html', 'The Fizz language'], ['physics.html', 'Physics & movement'], ['school-game.html', 'Tutorial: the school game']]],
+    ['Learn', [['index.html', 'Start here'], ['language.html', 'The Fizz language'], ['physics.html', 'Physics & movement'], ['school-game.html', 'Tutorial: the school game'], ['tutorial.html', 'The complete tutorial']]],
     ['Look up', [['reference.html', 'Every command']]],
     ['Go further', [['gameplay-kit.html', 'Gameplay kit (no code)'], ['tools.html', 'Studio tools'], ['multiplayer.html', 'Multiplayer & web APIs'], ['threejs.html', 'Using Three.js'], ['assets.html', 'Models, Unity packages & publishing']]]
   ];
@@ -12,7 +12,7 @@
   // top bar
   const bar = document.createElement('header');
   bar.className = 'topbar';
-  bar.innerHTML = `<div class="topbar-in"><a class="logo" href="index.html">${logo}Fizz<span>Studio</span><small>Docs</small></a><span class="sp"></span><button class="theme-btn" type="button" id="theme-btn">Light / dark</button><a class="open-btn" href="../index.html">Open the studio</a></div>`;
+  bar.innerHTML = `<div class="topbar-in"><a class="logo" href="index.html">${logo}Fizz<span>Studio</span><small>Docs</small></a><span class="sp"></span><button class="theme-btn" type="button" id="theme-btn">Light / dark</button><a class="open-btn" href="../community.html" style="background:#7b5cff;box-shadow:0 3px 0 #4a36a8">Community</a><a class="open-btn" href="../index.html">Open the studio</a></div>`;
   document.body.prepend(bar);
   const tb = document.getElementById('theme-btn');
   try { const t = localStorage.getItem('fizz-docs-theme'); if (t) document.documentElement.dataset.theme = t; } catch (e) { /* storage blocked */ }
