@@ -858,17 +858,19 @@ function FizzKit2Module(Fizz) {
       const CANNON = rt.CANNON, res = new CANNON.RaycastResult();
       const from = new CANNON.Vec3(p.x, p.y - st.bottom + 0.5, p.z), dir = Math.sign(step) || 1;
       const to = new CANNON.Vec3(p.x + f.x * (st.halfLen + Math.abs(step) + 0.1) * dir, from.y, p.z + f.z * (st.halfLen + Math.abs(step) + 0.1) * dir);
-      rt.world.raycastClosest(from, to, { skipBackfaces: true, collisionFilterMask: ~2 }, res);
+      const wall = rayNotSelf(rt, from, to, o);
+      if (wall) { res.hasHit = true; res.body = wall.body; } else res.hasHit = false;
       let blocked = false;
-      if (res.hasHit && res.body !== o.body && !(res.body.rto && related(res.body.rto, o))) {
+      if (res.hasHit) {
         if (res.body.type === 1 && res.body.mass < 50) { res.body.velocity.x += f.x * st.speed * 0.6; res.body.velocity.z += f.z * st.speed * 0.6; res.body.velocity.y += Math.abs(st.speed) * 0.2; res.body.wakeUp(); }
         else { blocked = true; if (Math.abs(st.speed) > 6) { Fizz.Audio.play('thud', 0.7); rt.shakeAmt = 0.2; rt.shakeDur = rt.shakeT = 0.2; } st.speed = -st.speed * 0.25; }
       }
       if (!blocked) p.addScaledVector(f, step);
       // ground
-      const gfrom = new CANNON.Vec3(p.x, p.y + 1.5, p.z), gto = new CANNON.Vec3(p.x, p.y - 6, p.z);
-      res.reset(); rt.world.raycastClosest(gfrom, gto, { skipBackfaces: true, collisionFilterMask: ~2 }, res);
-      if (res.hasHit && !(res.body.rto && (res.body.rto === o || related(res.body.rto, o)))) { const gy = res.hitPointWorld.y + st.bottom; p.y += (gy - p.y) * Math.min(1, dt * 12); }
+      // ground: look down from a little above the wheels (so it can climb kerbs and slopes)
+      const gfrom = new CANNON.Vec3(p.x, p.y - st.bottom + 1.2, p.z), gto = new CANNON.Vec3(p.x, p.y - st.bottom - 6, p.z);
+      const gh = rayNotSelf(rt, gfrom, gto, o);
+      if (gh) { const gy = gh.point.y + st.bottom; p.y += (gy - p.y) * Math.min(1, dt * 14); if (p.y < gy - 0.05) p.y = gy - 0.05; }
       else p.y -= 9 * dt;
       rt.setWorldPos(o, new L.Vec(p.x, p.y, p.z), true);
       st.spin += st.speed * dt / 0.35;
@@ -887,6 +889,17 @@ function FizzKit2Module(Fizz) {
     prompt: (rt, o, c) => rt.kit.driving ? 'Get out' : (c.prompt || 'Drive')
   });
   function related(a, b) { let p = a.parent; while (p) { if (p === b) return true; p = p.parent; } return false; }
+  /** The nearest hit along a line that isn't the car itself (or the player), or null. */
+  function rayNotSelf(rt, from, to, self) {
+    let best = null, bestD = Infinity;
+    rt.world.raycastAll(from, to, { skipBackfaces: true }, r => {
+      const ro = r.body && r.body.rto;
+      if (ro && (ro === self || related(ro, self) || ro.isPlayer)) return;
+      if (r.body && r.body.collisionResponse === false) return;
+      if (r.distance < bestD) { bestD = r.distance; best = { point: r.hitPointWorld.clone(), body: r.body }; }
+    });
+    return best;
+  }
   function enterCar(rt, o, c, st) {
     const p = rt.player; if (!p) return;
     if (p.body && p.bodyInWorld) { rt.world.removeBody(p.body); p.bodyInWorld = false; }
@@ -902,13 +915,20 @@ function FizzKit2Module(Fizz) {
     const THREE = T(), o = d.o, p = rt.player;
     const side = d.c.exitSide === 'right' ? -1 : 1;
     const r = new THREE.Vector3(Math.cos(o.node.rotation.y), 0, -Math.sin(o.node.rotation.y)).multiplyScalar(-side * (d.st.halfW + 0.9));
-    const pos = o.node.getWorldPosition(new THREE.Vector3()).add(r);
+    const centre = o.node.getWorldPosition(new THREE.Vector3());
+    let pos = centre.clone().add(r);
+    const CANNON = rt.CANNON;
+    const clear = q => !rayNotSelf(rt, new CANNON.Vec3(centre.x, centre.y + 0.3, centre.z), new CANNON.Vec3(q.x, centre.y + 0.3, q.z), o);
+    if (!clear(pos)) { const other = centre.clone().sub(r); if (clear(other)) pos = other; else pos = centre.clone().add(new THREE.Vector3(0, d.st.bottom + 1.2, 0)); }
+    const half = p && p.ctrl ? p.ctrl.height / 2 : 1;
+    const g = rayNotSelf(rt, new CANNON.Vec3(pos.x, pos.y + 3, pos.z), new CANNON.Vec3(pos.x, pos.y - 10, pos.z), o);
+    const standY = g ? g.point.y + half + 0.05 : pos.y + 0.6;
     if (d.hud) d.hud.remove();
     rt.kit.driving = null;
     d.st.speed *= 0.3;
     if (p) {
       p.node.visible = p.visibleFlag;
-      rt.setWorldPos(p, new L.Vec(pos.x, pos.y + 0.6, pos.z));
+      rt.setWorldPos(p, new L.Vec(pos.x, standY, pos.z));
       if (p.body && !p.bodyInWorld) { rt.world.addBody(p.body); p.bodyInWorld = true; p.body.velocity.set(0, 0, 0); }
     }
     rt.vm.broadcast('got out ' + o.name);
