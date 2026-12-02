@@ -334,6 +334,7 @@ function FizzKit4Module(Fizz) {
     const k = ensure(rt), s = runState(rt); if (!s || !s.running) return;
     s.running = false; s.done = true; s.splits.push({ scene: sceneName(rt, rt.sceneId), t: s.t });
     const key = 'fizz:sr:best:' + gameKey(rt), best = ls.get(key, null);
+    if (rt.testRun) { K.toast(rt, '🐒 Test run: the time is not saved'); return; }
     const isBest = !best || s.t < best.t;
     if (isBest) { ls.set(key, { t: s.t, splits: s.splits, samples: s.samples, date: Date.now() }); if (!ls.get(key, null)) ls.set(key, { t: s.t, splits: s.splits, samples: s.samples.filter((x, i) => i % 3 === 0), date: Date.now() }); }
     const cfg = s.cfg || {};
@@ -463,7 +464,7 @@ function FizzKit4Module(Fizz) {
     def('stopTimer', () => finishRun(rt), { global: true });
     def('resetTimer', () => { rt.vm.globals.set('__speedrun', null); const k = ensure(rt); if (k.sr) k.sr = null; }, { global: true });
     def('timer', () => { const s = runState(rt); return s ? Math.round(s.t * 100) / 100 : 0; }, { global: true });
-    def('submitScore', (ctx, t, a) => K4.showBoard(rt, { value: +a[0] || 0, higher: true, online: !!dbURL(rt), title: a[1] !== undefined ? L.toText(a[1]) : 'High scores' }), { global: true });
+    def('submitScore', (ctx, t, a) => rt.testRun ? K.toast(rt, '🐒 Test run: the score is not saved') : K4.showBoard(rt, { value: +a[0] || 0, higher: true, online: !!dbURL(rt), title: a[1] !== undefined ? L.toText(a[1]) : 'High scores' }), { global: true });
     def('showLeaderboard', (ctx, t, a) => K4.showBoard(rt, { higher: a[0] !== undefined && /score/i.test(L.toText(a[0])), online: !!dbURL(rt) }), { global: true });
     def('setSurface', (ctx, t, a) => { const sf = SURFACES[String(a[0] || 'normal').toLowerCase()] || SURFACES.normal; t.surface = { grip: sf.grip, speed: sf.speed, bounce: sf.pbounce || 0 }; if (t.body) t.body.material = rt.getMaterial(sf.friction, sf.bounce, false); });
   });
