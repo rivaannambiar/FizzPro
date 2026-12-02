@@ -508,12 +508,13 @@ function FizzKit3Module(Fizz) {
     b.addEventListener('click', e => {
       e.stopPropagation(); if (document.pointerLockElement) document.exitPointerLock();
       const k = rt.k3;
-      if (k.bots && k.bots.some(x => !x.o.destroyed)) { if (k.chaosPanel) { k.chaosPanel.remove(); k.chaosPanel = null; } else chaosPanel(rt); return; }
+      if ((k.bots && k.bots.some(x => !x.o.destroyed)) || k.pilot || k.chaosLog) { if (k.chaosPanel) { k.chaosPanel.remove(); k.chaosPanel = null; } else chaosPanel(rt); return; }
       const old = rt.kit.ui.querySelector('.fz3-chaospick'); if (old) { old.remove(); return; }
       const m = el('div', 'fz3-chaos fz3-chaospick'); m.addEventListener('pointerdown', ev => ev.stopPropagation()); m.addEventListener('click', ev => ev.stopPropagation());
       m.appendChild(el('h4', '', '🐒 Chaos Monkeys'));
       m.appendChild(el('div', '', 'Let test bots loose in your game. They run around, open doors, grab items and press E on things, and report anything that breaks.'));
       const row = el('div'); row.style.marginTop = '8px';
+      { const nb = el('button', '', '🧭 Autopilot only'); nb.title = 'No bots: just let Fizz drive your player (beat the game, try to lose, or follow your orders)'; nb.style.background = '#5a3dff'; nb.addEventListener('click', () => { m.remove(); K3.chaos(rt, 0); }); row.appendChild(nb); }
       for (const n of [10, 25, 50]) { const nb = el('button', '', n + ' bots'); nb.addEventListener('click', () => { m.remove(); K3.chaos(rt, n); }); row.appendChild(nb); }
       const cancel = el('button', '', 'Cancel'); cancel.style.background = '#555'; cancel.addEventListener('click', () => m.remove()); row.appendChild(cancel);
       m.appendChild(row); rt.kit.ui.appendChild(m);
@@ -560,7 +561,7 @@ function FizzKit3Module(Fizz) {
 
   /* ------------------------------------------------ Chaos Monkeys */
   K3.chaos = function (rt, count) {
-    const THREE = T(); count = clamp(+count || 50, 1, 100);
+    const THREE = T(); count = count === 0 ? 0 : clamp(+count || 50, 1, 100);
     const k = rt.k3; if (!k || !Fizz.Maker) return;
     for (const b of k.bots) if (!b.o.destroyed) rt.destroyObj(b.o);
     k.bots = []; k.chaosLog = []; k.chaosStats = { actions: 0, jumps: 0, doors: 0, items: 0, stuck: 0, errors: 0, falls: 0, t: 0 }; k.visited = new Set();
@@ -576,13 +577,13 @@ function FizzKit3Module(Fizz) {
       const made = rt.instantiate(list, new L.Vec(spawnAt.x + Math.cos(a) * r, spawnAt.y + 1, spawnAt.z + Math.sin(a) * r), false);
       const o = made && made[0]; if (!o) continue;
       const col = '#' + new THREE.Color().setHSL(i / count, 0.8, 0.6).getHexString();
-      k.bots.push({ o, id: i + 1, col, st: {}, target: null, t: Math.random() * 2, last: null, still: 0, did: 0 });
+      k.bots.push({ o, id: i + 1, col, st: {}, target: null, t: Math.random() * 2, last: null, still: 0, did: 0, role: ROLES[i % ROLES.length] });
     }
     const errs = []; const onErr = e => { k.chaosStats.errors++; errs.push(String(e.message || e)); log(rt, '❌ Error: ' + String(e.message || e).slice(0, 80)); };
     window.addEventListener('error', onErr); k.chaosOff = () => window.removeEventListener('error', onErr);
     const origLog = rt.log; if (origLog && !rt._chaosWrapped) { rt._chaosWrapped = true; rt.log = function (m) { if (m && (m.kind === 'error' || m.type === 'error')) { k.chaosStats.errors++; log(rt, '❌ ' + (m.text || m.message || 'script error')); } return origLog.apply(this, arguments); }; }
     chaosPanel(rt);
-    log(rt, `🐒 ${k.bots.length} Chaos Monkeys let loose!`);
+    if (k.bots.length) log(rt, `🐒 ${k.bots.length} Chaos Monkeys let loose! Roles: explorers, finishers, breakers and button-pressers.`); else log(rt, '🧭 Autopilot ready. Pick a button or type an order.');
     return k.bots.length;
   };
   function log(rt, t) { const k = rt.k3; const s = Math.floor((k.chaosStats ? k.chaosStats.t : 0)); k.chaosLog.push(`[${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}] ${t}`); if (k.chaosLog.length > 300) k.chaosLog.shift(); k.logDirty = true; }
@@ -598,9 +599,25 @@ function FizzKit3Module(Fizz) {
     const stats = el('div', 'st'); p.appendChild(stats);
     const ctl = el('div'); const follow = el('button', '', '🎥 Follow next bot'), stop = el('button', '', '⏹ Stop bots'), copy = el('button', '', '📋 Copy report');
     follow.addEventListener('click', () => { const live = k.bots.filter(b => !b.o.destroyed); if (!live.length) return; const i = k.follow ? (live.indexOf(k.follow) + 1) % (live.length + 1) : 0; k.follow = i < live.length ? live[i] : null; follow.textContent = k.follow ? `🎥 Watching Bot ${k.follow.id} (next)` : '🎥 Follow next bot'; });
-    stop.addEventListener('click', () => { for (const b of k.bots) if (!b.o.destroyed) rt.destroyObj(b.o); k.bots = []; k.follow = null; if (k.chaosOff) k.chaosOff(); p.remove(); k.chaosPanel = null; });
+    stop.addEventListener('click', () => { K3.pilot(rt, null); for (const b of k.bots) if (!b.o.destroyed) rt.destroyObj(b.o); k.bots = []; k.follow = null; if (k.chaosOff) k.chaosOff(); p.remove(); k.chaosPanel = null; });
     copy.addEventListener('click', () => { const s = k.chaosStats; const txt = `Chaos Monkeys report\nBots: ${k.bots.length}\nTime: ${Math.round(s.t)} s\nActions: ${s.actions}\nDoors used: ${s.doors}\nItems grabbed: ${s.items}\nJumps: ${s.jumps}\nFell out of the world: ${s.falls}\nGot stuck: ${s.stuck}\nErrors: ${s.errors}\nExplored: ${k.visited.size} areas\n\n` + k.chaosLog.join('\n'); try { navigator.clipboard.writeText(txt); K.toast(rt, 'Report copied'); } catch (e) { /* */ } });
     ctl.append(follow, stop, copy); p.appendChild(ctl);
+    const pil = el('div'); const pst = el('div', 'pst'); Object.assign(pst.style, { font: '700 12px Nunito,sans-serif', color: '#ffd166', margin: '4px 2px', minHeight: '15px' });
+    const pb = (t, tip, fn) => { const b = el('button', '', t); b.title = tip; b.style.background = '#5a3dff'; b.addEventListener('click', fn); pil.appendChild(b); };
+    pb('🏁 Beat the game', 'Takes over YOUR player and tries to win: grabs items, opens doors, presses things and heads for the exit', () => K3.pilot(rt, 'win'));
+    pb('💀 Try to lose', 'Takes over your player and runs into enemies, hazards and off edges, to test that losing works', () => K3.pilot(rt, 'lose'));
+    pb('🧭 Explore', 'Your player walks everywhere it can reach', () => K3.pilot(rt, 'explore'));
+    p.appendChild(pil); p.appendChild(pst);
+    const ord = el('div'); Object.assign(ord.style, { display: 'flex', gap: '4px', marginTop: '4px' });
+    const who = document.createElement('select'); for (const [v, t] of [['player', 'Me'], ['all', 'All bots'], ['watched', 'Watched bot']]) { const op = document.createElement('option'); op.value = v; op.textContent = t; who.appendChild(op); }
+    const inp = document.createElement('input'); inp.placeholder = 'Tell it: go to Door, pick up Key, use Lever, jump, follow me, stop…';
+    for (const e2 of [who, inp]) Object.assign(e2.style, { background: '#241b2b', color: '#fff', border: '1px solid #4a3a55', borderRadius: '8px', padding: '4px 6px', font: '600 12px Nunito,sans-serif', minWidth: 0 });
+    inp.style.flex = '1';
+    const send = () => { const t = inp.value.trim(); if (!t) return; const w = who.value === 'watched' ? (k.follow ? 'bot ' + k.follow.id : 'all') : who.value; log(rt, '🗣 You: ' + t + (w === 'player' ? '' : ` (to ${w})`)); const r = K3.order(rt, t, w); if (r) log(rt, r); inp.value = ''; };
+    inp.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') send(); });
+    inp.addEventListener('keyup', e => e.stopPropagation());
+    ord.append(who, inp); p.appendChild(ord);
+    k.pilotEl = pst;
     const lg = el('div', 'log'); p.appendChild(lg);
     rt.kit.ui.appendChild(p); k.chaosPanel = p; k.chaosCv = cv; k.chaosStatsEl = stats; k.chaosLogEl = lg;
   }
@@ -609,44 +626,191 @@ function FizzKit3Module(Fizz) {
     const k = rt.k3; if (k && k.follow && !k.follow.o.destroyed) { const THREE = T(), b = k.follow.o.node.getWorldPosition(new THREE.Vector3()); const pos = b.clone().add(new THREE.Vector3(0, 3.2, 5.5).applyAxisAngle(new THREE.Vector3(0, 1, 0), k.follow.o.node.rotation.y)); const m = new THREE.Matrix4().lookAt(pos, b.clone().add(new THREE.Vector3(0, 1, 0)), new THREE.Vector3(0, 1, 0)); return { pos, quat: new THREE.Quaternion().setFromRotationMatrix(m), fov: 60, key: 'chaos' + k.follow.id, blend: 0.15, blendBack: 0.3 }; }
     return origPose(rt, dt);
   };
+  const ROLES = ['explorer', 'finisher', 'breaker', 'presser'];
+  const SKIP_USE = new Set(['Elevator', 'Vehicle', 'Seat', 'ChessBoard', 'HidingSpot']);
+  const GOAL_RX = /\b(goal|exit|finish|flag|win|escape|portal|trophy|end ?zone|victory)\b/i, HAZ_RX = /\b(lava|spikes?|enemy|monster|hazard|kill|death|acid|saw|trap|zombie|ghost|void)\b/i;
+  function tagsOf(o) { const d = o.data || {}; return [d.tag, ...(d.tags || [])].filter(Boolean).join(' '); }
+  function visibleObj(o) { return o && !o.destroyed && o.node && o.node.visible !== false && o.visibleFlag !== false; }
+  /** What's in the world that a tester might care about. Cached for half a second. */
+  function world(rt) {
+    const k = rt.k3; if (k.worldCache && rt.time - k.worldCache.t < 0.5) return k.worldCache;
+    const bots = new Set((k.bots || []).map(b => b.o));
+    const W = { t: rt.time, doors: [], items: [], inter: [], goals: [], hazards: [], triggers: [] };
+    for (const e of rt.kit.entries) { if (!visibleObj(e.o) || bots.has(e.o)) continue; const ty = e.c.type; if (ty === 'Door') W.doors.push(e); else if (ty === 'Item') W.items.push(e); else if (e.spec.interact && !SKIP_USE.has(ty)) W.inter.push(e); if (/^(Damage|Hazard|Enemy|Chaser|AIBrain|Patrol|Killzone)$/.test(ty)) W.hazards.push(e.o); }
+    for (const o of rt.objects) { if (!visibleObj(o) || o.isPlayer || bots.has(o)) continue; const n = (o.name || '') + ' ' + tagsOf(o); if (GOAL_RX.test(n)) W.goals.push(o); if (HAZ_RX.test(n) && !W.hazards.includes(o)) W.hazards.push(o); if ((o.data.components || []).some(c => c.type === 'Collider' && c.isTrigger)) W.triggers.push(o); }
+    k.worldCache = W; return W;
+  }
+  function areaBox(rt) { const k = rt.k3; if (k.chaosBox) return k.chaosBox; const THREE = T(); const box = new THREE.Box3(); for (const o of rt.objects) if (o.node && !o.isPlayer) box.expandByObject(o.node); if (box.isEmpty()) box.set(new THREE.Vector3(-20, 0, -20), new THREE.Vector3(20, 4, 20)); for (const a of ['x', 'z']) { box.min[a] = Math.max(box.min[a], -150); box.max[a] = Math.min(box.max[a], 150); } return (k.chaosBox = box); }
+  function edgePoint(rt, p) { const bx = areaBox(rt), side = Math.floor(Math.random() * 4), r = Math.random(); const x = side === 0 ? bx.min.x - 4 : side === 1 ? bx.max.x + 4 : bx.min.x + r * (bx.max.x - bx.min.x), z = side === 2 ? bx.min.z - 4 : side === 3 ? bx.max.z + 4 : bx.min.z + r * (bx.max.z - bx.min.z); return new L.Vec(x, p.y, z); }
+  function unvisited(rt, p) { const k = rt.k3, bx = areaBox(rt); k.visited = k.visited || new Set(); let best = null; for (let i = 0; i < 10; i++) { const x = bx.min.x + Math.random() * (bx.max.x - bx.min.x), z = bx.min.z + Math.random() * (bx.max.z - bx.min.z); best = new L.Vec(x, p.y, z); if (!k.visited.has(Math.round(x / 4) + ',' + Math.round(z / 4))) break; } return best; }
+  function findNamed(rt, name, from) {
+    const n = String(name || '').trim().toLowerCase().replace(/^the\s+/, ''); if (!n) return null;
+    const bots = new Set((rt.k3.bots || []).map(b => b.o)); const pool = rt.objects.filter(o => visibleObj(o) && !o.isPlayer && !bots.has(o));
+    const tiers = [o => (o.name || '').toLowerCase() === n, o => (o.name || '').toLowerCase().startsWith(n), o => (o.name || '').toLowerCase().includes(n), o => tagsOf(o).toLowerCase().includes(n)];
+    for (const f of tiers) { const hits = pool.filter(f); if (hits.length) { if (!from) return hits[0]; let best = hits[0], bd = Infinity; for (const o of hits) { const q = rt.posOf(o); const d = Math.hypot(q.x - from.x, q.z - from.z); if (d < bd) { bd = d; best = o; } } return best; } }
+    return null;
+  }
+  function sizeOf(o) { if (!o || !o.node) return 1; const THREE = T(); const b = new THREE.Box3().setFromObject(o.node); if (b.isEmpty()) return 1; const v = b.getSize(new THREE.Vector3()); return Math.max(v.x, v.z); }
+  function useObj(rt, o) {
+    const ents = (o.kitEntries || []).filter(e => e.spec.interact && !SKIP_USE.has(e.c.type) && (!e.spec.canInteract || e.spec.canInteract(e)));
+    if (!ents.length) return false; const e = ents[0]; e.spec.interact(rt, e.o, e.c, e.st); return e.c.type;
+  }
+  /** Press through dialogues, popups and choices so the autopilot isn't stuck behind them. */
+  function pressUI(rt, mode) {
+    const k = rt.kit, m = k.modals && k.modals[k.modals.length - 1]; if (!m || !m.el) return false;
+    const btns = [...m.el.querySelectorAll('button')].filter(b => b.offsetParent !== null && !b.disabled);
+    if (btns.length) { const b = mode === 'win' ? btns[0] : btns[Math.floor(Math.random() * btns.length)]; b.click(); log(rt, `💬 Autopilot picked "${(b.textContent || '').trim().slice(0, 40)}"`); return true; }
+    const inp = m.el.querySelector('input'); if (inp) { inp.value = mode === 'win' ? '1234' : 'banana'; inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); }
+    if (m.onKey) m.onKey('space'); return true;
+  }
+  /** Drive the real player: mode 'win', 'lose', 'explore', or an order {goal, target}. */
+  K3.pilot = function (rt, mode, order) {
+    const k = rt.k3; if (!k) return;
+    if (!mode) { if (k.pilot) log(rt, '🛑 Autopilot off. You have control again.'); k.pilot = null; rt.autoMove = null; return; }
+    if (!rt.player) { log(rt, '⚠️ There is no player in this scene to drive.'); return; }
+    if (!k.chaosLog) { k.bots = k.bots || []; k.chaosLog = []; k.chaosStats = { actions: 0, jumps: 0, doors: 0, items: 0, stuck: 0, errors: 0, falls: 0, t: 0 }; k.visited = new Set(); areaBox(rt); }
+    if (!k.chaosPanel) chaosPanel(rt);
+    k.pilot = { mode, order: order || null, target: null, goal: null, st: {}, tried: new Map(), t: 0, still: 0, last: null, startT: rt.time, uiT: 0, stuckN: 0 };
+    log(rt, { win: '🏁 Autopilot: trying to BEAT the game…', lose: '💀 Autopilot: trying to LOSE…', explore: '🧭 Autopilot: exploring…', order: '🫡 On it!' }[mode] || '🧭 Autopilot on');
+    if (!rt._pilotWrapped) { rt._pilotWrapped = true; const orig = rt.endGame.bind(rt); rt.endGame = function (won, text) { const P = rt.k3 && rt.k3.pilot; if (P && !P.reported) { P.reported = true; const secs = Math.round(rt.time - P.startT); log(rt, `${won ? '🏆 Autopilot WON' : '☠️ Autopilot LOST'} after ${secs} s${text ? ': "' + text + '"' : ''}${P.mode === 'lose' && !won ? ' ✔ losing works' : ''}${P.mode === 'win' && won ? ' ✔ the game can be beaten' : ''}`); rt.autoMove = null; } return orig(won, text); }; }
+  };
+  function pilotPick(rt, P, p) {
+    const W = world(rt), now = rt.time, fresh = o => !P.tried.has(o) || now - P.tried.get(o) > 25;
+    const nearest = (list, f) => { let best = null, bd = Infinity; for (const it of list) { const o = it.o || it; if (!fresh(o) || (f && !f(o))) continue; const q = rt.posOf(o); const d = Math.hypot(q.x - p.x, q.z - p.z) + Math.abs(q.y - p.y) * 2; if (d < bd) { bd = d; best = o; } } return best; };
+    if (P.mode === 'order') { const O = P.order; return O ? { o: O.target === 'player' ? null : O.target, goal: O.goal } : null; }
+    if (P.mode === 'lose') { const h = nearest(W.hazards); if (h) return { o: h, goal: 'hazard' }; return { o: edgePoint(rt, p), goal: 'edge' }; }
+    if (P.mode === 'explore') return { o: unvisited(rt, p), goal: 'walk' };
+    let o;
+    if ((o = nearest(W.items))) return { o, goal: 'item' };
+    if ((o = nearest(W.doors, d => { const e = K.entry(d, 'Door'); return !e || !e.st || !e.st.open; }))) return { o, goal: 'door' };
+    if ((o = nearest(W.inter))) return { o, goal: 'use' };
+    if ((o = nearest(W.goals))) return { o, goal: 'goal' };
+    if ((o = nearest(W.triggers))) return { o, goal: 'trigger' };
+    return { o: unvisited(rt, p), goal: 'walk' };
+  }
+  function updatePilot(rt, dt) {
+    const k = rt.k3, P = k.pilot; if (!P) return;
+    const pl = rt.player; if (!pl || pl.destroyed || rt.ended) { rt.autoMove = null; return; }
+    const c = pl.ctrl; const p = rt.posOf(pl);
+    if (rt.inputBlocked && rt.inputBlocked()) { rt.autoMove = null; P.uiT -= dt; if (P.uiT <= 0) { P.uiT = 0.8; if (rt.kit.modal > 0) pressUI(rt, P.mode); } return; }
+    P.t -= dt;
+    if (P.order && P.order.goal === 'jump') { rt.autoMove = { x: 0, z: 0, jump: true }; log(rt, '🦘 Jumped!'); P.order = null; K3.pilot(rt, null); return; }
+    if (!P.target || (L.isObj(P.target) && !visibleObj(P.target)) || P.t <= 0) {
+      if (P.target && L.isObj(P.target) && P.t <= 0) { P.tried.set(P.target, rt.time); log(rt, `🤷 Autopilot couldn't reach "${P.target.name}", trying something else`); }
+      const pk = pilotPick(rt, P, p); if (!pk) { K3.pilot(rt, null); return; }
+      P.target = pk.o || (P.order && P.order.target === 'player' ? null : pk.o); P.goal = pk.goal; P.t = P.goal === 'walk' || P.goal === 'edge' ? 10 : 25; P.st = {};
+      if (P.order && P.order.target === 'player') { P.target = null; }
+      if (P.target && L.isObj(P.target)) log(rt, `🧭 Autopilot → ${P.goal === 'item' ? 'grab' : P.goal === 'door' ? 'open' : P.goal === 'use' ? 'use' : P.goal === 'hazard' ? 'run into' : 'go to'} "${P.target.name}"`);
+    }
+    const tgt = P.target; if (!tgt) { rt.autoMove = null; return; }
+    const tp = L.isObj(tgt) ? rt.posOf(tgt) : tgt;
+    const stopAt = P.goal === 'hazard' || P.goal === 'edge' || P.goal === 'trigger' || P.goal === 'goal' ? 0.15 : Math.max(1.4, sizeOf(tgt) / 2 + 0.9);
+    const dist = Math.hypot(tp.x - p.x, tp.z - p.z);
+    if (k.pilotEl) k.pilotEl.textContent = `🧭 ${P.mode === 'win' ? 'Beating the game' : P.mode === 'lose' ? 'Trying to lose' : P.mode === 'explore' ? 'Exploring' : 'Following orders'} · ${L.isObj(tgt) ? P.goal + ' "' + tgt.name + '"' : P.goal} · ${dist.toFixed(1)} m · ${Math.round(rt.time - P.startT)} s`;
+    if (dist < stopAt && Math.abs(tp.y - p.y) < 2.5) {
+      rt.autoMove = { x: 0, z: 0 };
+      if (L.isObj(tgt)) {
+        P.tried.set(tgt, rt.time);
+        if (P.goal === 'item' || P.goal === 'door' || P.goal === 'use') { try { const r = useObj(rt, tgt); if (r) { log(rt, `👆 Autopilot used "${tgt.name}"`); if (P.goal === 'door') k.chaosStats.doors++; if (P.goal === 'item') k.chaosStats.items++; } } catch (e) { k.chaosStats.errors++; log(rt, `❌ "${tgt.name}" broke when used: ${e.message}`); } }
+        if (P.goal === 'goal') log(rt, `🏁 Autopilot reached "${tgt.name}"`);
+      }
+      P.target = null;
+      if (P.mode === 'order') { log(rt, '✅ Done!'); K3.pilot(rt, null); }
+      return;
+    }
+    // follow a path around walls
+    P.st.pathT = (P.st.pathT || 0) - dt;
+    if (!P.st.path || P.st.pathT <= 0) { try { P.st.path = K.nav(rt).find(p, tp); } catch (e) { P.st.path = null; } P.st.pathT = 0.5; }
+    let wp = tp; if (P.st.path && P.st.path.length) { while (P.st.path.length > 1 && Math.hypot(P.st.path[0].x - p.x, P.st.path[0].z - p.z) < 0.6) P.st.path.shift(); wp = P.st.path[0]; }
+    let dx = wp.x - p.x, dz = wp.z - p.z; const d = Math.hypot(dx, dz) || 1; dx /= d; dz /= d;
+    let jump = false;
+    if (P.last) { const moved = Math.hypot(p.x - P.last.x, p.z - P.last.z); P.still = moved < 0.6 * dt ? P.still + dt : Math.max(0, P.still - dt); if (P.still > 0.5) { jump = true; P.still = 0; P.stuckN++; if (P.stuckN > 6) { P.t = 0; P.stuckN = 0; } } }
+    if (tp.y - p.y > 1.2 && dist < 4) jump = true;
+    P.last = { x: p.x, z: p.z };
+    rt.autoMove = { x: dx, z: dz, jump };
+    if (c && (c.view === 'first' || c.view === 'third')) { const want = Math.atan2(-dx, -dz); let dd = want - c.yaw; while (dd > Math.PI) dd -= Math.PI * 2; while (dd < -Math.PI) dd += Math.PI * 2; c.yaw += dd * Math.min(1, dt * 4); }
+  }
+  /** Typed orders: "go to Door", "pick up Key", "use Lever", "jump", "follow me", "beat the game", "stop"… */
+  K3.order = function (rt, text, who) {
+    const k = rt.k3; let t = String(text || '').trim().replace(/[.!?]+$/, ''); who = who || 'player';
+    const mb = t.match(/^(?:bot\s*(\d+)|all bots|bots|everyone|me|player)\s*[,:]?\s+(.+)$/i);
+    if (mb) { who = mb[1] ? 'bot ' + mb[1] : /^(me|player)/i.test(t) ? 'player' : 'all'; t = mb[2]; }
+    const lc = t.toLowerCase();
+    let goal = null, name = null;
+    if (/^(stop|halt|freeze|cancel|stay)\b/.test(lc)) goal = 'stop';
+    else if (/\b(beat|win|finish|complete)\b/.test(lc)) goal = 'win';
+    else if (/\b(lose|die|fail)\b/.test(lc)) goal = 'lose';
+    else if (/^(explore|wander|look around)/.test(lc)) goal = 'explore';
+    else if (/^(follow me|come here|come to me|follow)/.test(lc)) goal = 'follow';
+    else if (/^jump/.test(lc)) goal = 'jump';
+    else { const m = lc.match(/^(go to|walk to|run to|move to|goto|touch|find|visit|pick up|grab|get|collect|take|use|press|open|click|interact with|talk to|pull|flip|hit|attack|break|run into)\s+(.+)$/); if (m) { name = t.slice(m[1].length).trim(); goal = /^(pick up|grab|get|collect|take)$/.test(m[1]) ? 'item' : /^(use|press|open|click|interact with|talk to|pull|flip)$/.test(m[1]) ? 'use' : /^(hit|attack|break|run into)$/.test(m[1]) ? 'hazard' : 'goto'; } }
+    if (!goal) return '🤔 I don\'t understand. Try: go to Door, pick up Key, use Lever, jump, follow me, explore, beat the game, try to lose, stop.';
+    const bots = who === 'all' ? k.bots.filter(b => !b.o.destroyed) : /^bot /.test(who) ? k.bots.filter(b => b.id === +who.split(' ')[1] && !b.o.destroyed) : [];
+    if (who !== 'player' && !bots.length) return '⚠️ There are no bots like that. Start some bots first, or send the order to "Me".';
+    let target = null;
+    if (name) { const from = who === 'player' ? (rt.player ? rt.posOf(rt.player) : null) : rt.posOf(bots[0].o); target = findNamed(rt, name, from); if (!target) return `🔍 I can't find anything called "${name}".`; }
+    if (who === 'player') {
+      if (goal === 'stop') { K3.pilot(rt, null); return null; }
+      if (goal === 'win' || goal === 'lose' || goal === 'explore') { K3.pilot(rt, goal); return null; }
+      if (goal === 'follow') return '🙂 You ARE the player! Send "follow me" to the bots instead.';
+      K3.pilot(rt, 'order', { goal: goal === 'goto' ? 'goal' : goal, target }); return null;
+    }
+    for (const b of bots) {
+      if (goal === 'stop') { b.order = { goal: 'follow', target: b.o }; b.target = null; continue; }
+      if (goal === 'jump') { if (b.o.body) b.o.body.velocity.y = 7; continue; }
+      if (goal === 'win') { b.role = 'finisher'; b.order = null; b.target = null; continue; }
+      if (goal === 'lose') { b.role = 'breaker'; b.order = null; b.target = null; continue; }
+      if (goal === 'explore') { b.role = 'explorer'; b.order = null; b.target = null; continue; }
+      b.order = { goal: goal === 'follow' ? 'follow' : goal === 'goto' ? 'goto' : goal === 'hazard' ? 'hazard' : goal === 'item' ? 'item' : 'use', target: goal === 'follow' ? 'player' : target }; b.target = null; b.t = 0;
+    }
+    return `🫡 ${bots.length === 1 ? 'Bot ' + bots[0].id : bots.length + ' bots'}: ${goal === 'stop' ? 'stopping' : goal}${target ? ' "' + target.name + '"' : ''}`;
+  };
   function updateBots(rt, dt) {
-    const k = rt.k3; if (!k.bots.length) return;
+    const k = rt.k3; updatePilot(rt, dt); if (!k.chaosStats) return;
     const THREE = T(), s = k.chaosStats; s.t += dt;
-    const doors = [], items = [], inter = [];
-    for (const e of rt.kit.entries) { if (e.o.destroyed) continue; if (e.c.type === 'Door') doors.push(e); else if (e.c.type === 'Item') items.push(e); else if (e.spec.interact) inter.push(e); }
+    const W = world(rt), doors = W.doors, items = W.items, inter = W.inter;
     for (const b of k.bots) {
       const o = b.o; if (o.destroyed) continue;
       const p = rt.posOf(o); b.t -= dt;
       if (p.y < -30) { s.falls++; log(rt, `🕳️ Bot ${b.id} fell out of the world at (${Math.round(p.x)}, ${Math.round(p.z)})`); rt.setWorldPos(o, new L.Vec(k.chaosBox.getCenter(new THREE.Vector3()).x, k.chaosBox.max.y + 3, k.chaosBox.getCenter(new THREE.Vector3()).z)); continue; }
       k.visited.add(Math.round(p.x / 4) + ',' + Math.round(p.z / 4));
-      if (!b.target || b.t <= 0) {
+      if (b.t <= 0 && (!b.target || !b.order || b.goal !== 'follow')) {
         b.t = 2 + Math.random() * 4; s.actions++;
-        const roll = Math.random();
-        if (roll < 0.25 && doors.length) { const d = doors[Math.floor(Math.random() * doors.length)]; b.target = d.o; b.goal = 'door'; }
-        else if (roll < 0.45 && items.length) { const it = items[Math.floor(Math.random() * items.length)]; b.target = it.o; b.goal = 'item'; }
-        else if (roll < 0.55 && inter.length) { const it = inter[Math.floor(Math.random() * inter.length)]; b.target = it.o; b.goal = 'use'; }
-        else { const bx = k.chaosBox; b.target = new L.Vec(bx.min.x + Math.random() * (bx.max.x - bx.min.x), p.y, bx.min.z + Math.random() * (bx.max.z - bx.min.z)); b.goal = 'walk'; }
+        const pick = a => a[Math.floor(Math.random() * a.length)], near = a => { let best = null, bd = Infinity; for (const e of a) { const o2 = e.o || e; const q = rt.posOf(o2); const d = Math.hypot(q.x - p.x, q.z - p.z) * (0.6 + Math.random() * 0.8); if (d < bd) { bd = d; best = o2; } } return best; };
+        const roll = Math.random(); b.goal = 'walk'; b.target = null; b.done = false;
+        if (b.order) { b.target = b.order.target === 'player' ? rt.player : b.order.target; b.goal = b.order.goal; b.t = 30; }
+        else if (b.role === 'finisher') { if (items.length && roll < 0.6) { b.target = near(items); b.goal = 'item'; } else if (doors.length && roll < 0.8) { b.target = near(doors); b.goal = 'door'; } else if (W.goals.length) { b.target = near(W.goals); b.goal = 'goal'; } }
+        else if (b.role === 'breaker') { if (W.hazards.length && roll < 0.45) { b.target = pick(W.hazards); b.goal = 'hazard'; } else if (rt.dynamics && rt.dynamics.length && roll < 0.75) { const d = pick(rt.dynamics); if (d && !d.isPlayer && !k.bots.some(x => x.o === d)) { b.target = d; b.goal = 'shove'; } } else { b.target = edgePoint(rt, p); b.goal = 'edge'; } }
+        else if (b.role === 'presser') { const all = inter.concat(doors, W.triggers.map(o2 => ({ o: o2 }))); if (all.length && roll < 0.85) { const e = pick(all); b.target = e.o; b.goal = e.c && e.c.type === 'Door' ? 'door' : e.c ? 'use' : 'trigger'; } }
+        if (!b.target) { b.target = unvisited(rt, p); b.goal = 'walk'; }
       }
       const tgt = b.target && b.target.destroyed ? null : b.target;
-      if (!tgt) { b.target = null; continue; }
-      const arrived = K.moveAgent(rt, o, b.st, tgt, 3.2 + (b.id % 3), { stopAt: 1.2 });
+      if (!tgt) { b.target = null; b.t = Math.min(b.t, 0); continue; }
+      const arrived = K.moveAgent(rt, o, b.st, tgt, 3.2 + (b.id % 3), { stopAt: b.goal === 'hazard' || b.goal === 'shove' || b.goal === 'trigger' ? 0.2 : b.goal === 'follow' ? 2.2 : 1.2 });
+      if (b.role === 'breaker' && Math.random() < 0.02 && o.body) { o.body.velocity.y = 6; s.jumps++; }
       if (o.kitEntries) { const rig = K.entry(o, 'Rig'); if (rig && !o.ragdolled) K.setAnim(rt, o, arrived ? 'idle' : 'walk'); }
       if (Math.random() < 0.004 && o.body) { o.body.velocity.y = 6; s.jumps++; }
-      if (arrived && b.goal !== 'walk') {
+      if (arrived && b.goal !== 'walk' && !b.done) {
+        b.done = true; b.t = Math.min(b.t, 0.8 + Math.random());
+        const hands = !(k.pilot && k.pilot.mode !== 'lose');
         try {
+          if (!hands && /^(door|item|use)$/.test(b.goal)) { if (b.lastChk !== tgt) log(rt, `👀 Bot ${b.id} checked "${tgt.name}" (hands off while the autopilot tests)`); b.lastChk = tgt; throw 0; }
           if (b.goal === 'door') { const d = K.entry(tgt, 'Door'); if (d && d.spec.interact) { d.spec.interact(rt, d.o, d.c, d.st); s.doors++; log(rt, `🚪 Bot ${b.id} used "${tgt.name}"`); } }
-          else if (b.goal === 'item') { s.items++; log(rt, `🎒 Bot ${b.id} grabbed "${tgt.name}"`); rt.destroyObj(tgt); }
+          else if (b.goal === 'item') { s.items++; log(rt, `🎒 Bot ${b.id} reached item "${tgt.name}"`); }
+          else if (b.goal === 'goal') { log(rt, `🏁 Bot ${b.id} reached "${tgt.name}"`); }
+          else if (b.goal === 'follow' || b.goal === 'goto') { if (b.goal === 'goto') { log(rt, `✅ Bot ${b.id} got to "${tgt.name || 'the spot'}"`); b.order = null; } }
           else if (b.goal === 'use') { const it = tgt.kitEntries && tgt.kitEntries.find(e => e.spec.interact); if (it && it.c.type !== 'Elevator' && it.c.type !== 'Vehicle' && it.c.type !== 'Seat' && it.c.type !== 'ChessBoard' && it.c.type !== 'HidingSpot') { it.spec.interact(rt, it.o, it.c, it.st); log(rt, `👆 Bot ${b.id} pressed E on "${tgt.name}"`); } }
-        } catch (e) { s.errors++; log(rt, `❌ Bot ${b.id} broke "${tgt.name}": ${e.message}`); }
-        b.target = null;
+        } catch (e) { if (e !== 0) { s.errors++; log(rt, `❌ Bot ${b.id} broke "${tgt.name}": ${e.message}`); } }
+        if (b.order && b.goal !== 'follow') b.order = null;
+        if (b.goal !== 'follow') b.target = null;
       }
       if (b.last) { const moved = Math.hypot(p.x - b.last.x, p.z - b.last.z); b.still = moved < 0.01 && !arrived ? b.still + dt : 0; if (b.still > 6) { s.stuck++; log(rt, `🧱 Bot ${b.id} got stuck near (${Math.round(p.x)}, ${Math.round(p.z)}), maybe a wall with no way around`); b.still = 0; b.target = null; } }
       b.last = { x: p.x, z: p.z };
     }
     k.drawT = (k.drawT || 0) + dt; if (k.drawT < 0.1 || !k.chaosCv) return; k.drawT = 0;
-    const cv = k.chaosCv, g = cv.getContext('2d'), bx = k.chaosBox, W = cv.width, H = cv.height;
-    const sx = x => (x - bx.min.x) / Math.max(1, bx.max.x - bx.min.x) * (W - 16) + 8, sz = z => (z - bx.min.z) / Math.max(1, bx.max.z - bx.min.z) * (H - 16) + 8;
-    g.fillStyle = '#0a070c'; g.fillRect(0, 0, W, H);
+    const cv = k.chaosCv, g = cv.getContext('2d'), bx = k.chaosBox, CW = cv.width, CH = cv.height;
+    const sx = x => (x - bx.min.x) / Math.max(1, bx.max.x - bx.min.x) * (CW - 16) + 8, sz = z => (z - bx.min.z) / Math.max(1, bx.max.z - bx.min.z) * (CH - 16) + 8;
+    g.fillStyle = '#0a070c'; g.fillRect(0, 0, CW, CH);
     g.fillStyle = 'rgba(255,255,255,0.07)'; for (const v of k.visited) { const [a, c] = v.split(',').map(Number); g.fillRect(sx(a * 4) - 2, sz(c * 4) - 2, 5, 5); }
     for (const e of doors) { const q = rt.posOf(e.o); g.fillStyle = '#ffd166'; g.fillRect(sx(q.x) - 2, sz(q.z) - 2, 4, 4); }
     for (const b of k.bots) { if (b.o.destroyed) continue; const q = rt.posOf(b.o); g.fillStyle = b.col; g.beginPath(); g.arc(sx(q.x), sz(q.z), b === k.follow ? 5 : 3, 0, 7); g.fill(); }
