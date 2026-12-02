@@ -50,7 +50,10 @@ function FizzEngineModule(Fizz) {
     Camera: { label: 'Camera', desc: 'A camera you can switch to. Fixed, following, orbiting, top-down or side-on, and orthographic for 2D games.', defaults: { fov: 60, main: true, mode: 'fixed', target: '', offset: [0, 4, -8], smooth: 0.12, ortho: false, size: 10 } },
     Script: { label: 'Script', desc: 'Your Fizz code. Makes it do things.', defaults: { script: null, vars: {} } },
     UIText: { label: 'UI Text', desc: 'Words on the screen, like a score.', defaults: { text: 'Score: 0', anchor: 'top-left', offsetX: 24, offsetY: 24, fontSize: 28, color: '#ffffff', font: 'bubbly', background: true } },
-    UIButton: { label: 'UI Button', desc: 'A button on the screen. Use `when clicked` in its script.', defaults: { text: 'Click me', anchor: 'bottom', offsetX: 0, offsetY: 40, fontSize: 22, color: '#ffffff', background: '#ff4f5a' } }
+    UIButton: { label: 'UI Button', desc: 'A button on the screen. Pick what it does, or use `when clicked` in its script.', defaults: { text: 'Click me', anchor: 'bottom', offsetX: 0, offsetY: 40, fontSize: 22, color: '#ffffff', background: '#ff4f5a', action: 'none', actionValue: '' } },
+    UIImage: { label: 'UI Image', desc: 'A picture on the screen: a logo, an icon, a portrait.', defaults: { picture: '', anchor: 'top-left', offsetX: 24, offsetY: 24, width: 120, height: 120, fit: 'contain', round: 0, opacity: 1 } },
+    UIBar: { label: 'UI Bar', desc: 'A bar that fills up: health, energy, progress. Link it to a global variable.', defaults: { variable: 'health', max: 100, value: 100, anchor: 'top-left', offsetX: 24, offsetY: 24, width: 220, height: 24, color: '#7ed957', lowColor: '#ff4f5a', back: 'rgba(0,0,0,0.45)', label: '{value} / {max}' } },
+    UIPanel: { label: 'UI Panel', desc: 'A coloured box behind other UI, for menus and pop-ups.', defaults: { anchor: 'center', offsetX: 0, offsetY: 0, width: 360, height: 260, color: '#140c14', opacity: 0.85, round: 18, border: '' } }
   };
   Fizz.makeComponent = function (type, over) {
     const def = Fizz.Components[type];
