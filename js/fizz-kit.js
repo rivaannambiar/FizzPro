@@ -452,6 +452,9 @@ function FizzKitModule(Fizz) {
       }
       // apply to parts
       const e = new THREE.Euler(), q = new THREE.Quaternion();
+      // models whose face points sideways: turn the poses so legs still swing forward/back
+      const fo = rt.faceOffset ? rt.faceOffset(o) : 0;
+      if (st.foFor !== fo) { st.foFor = fo; st.F = fo ? new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -fo) : null; st.Fi = st.F ? st.F.clone().invert() : null; }
       for (const r of Object.keys(st.parts)) {
         const P = st.parts[r];
         if (r === 'mouth') {
@@ -463,7 +466,7 @@ function FizzKitModule(Fizz) {
         if (!a && !P.fix) { P.node.quaternion.copy(P.restQ); continue; }
         const ax = a || [0, 0, 0];
         e.set(ax[0] * D2R, ax[1] * D2R, (ax[2] + (P.fix || 0)) * D2R, 'XYZ');
-        q.setFromEuler(e);
+        q.setFromEuler(e); if (st.F) q.premultiply(st.F).multiply(st.Fi);
         const delta = P.Pi.clone().multiply(q).multiply(P.P);
         P.node.quaternion.copy(delta.multiply(P.restQ));
       }
@@ -472,6 +475,7 @@ function FizzKitModule(Fizz) {
       const sh = pose.shake ? (Math.random() - 0.5) * pose.shake * 2 : 0;
       ar.position.set(sh, (pose.rootY || 0) + (pose.rootSY ? 0 : 0), (pose.rootZf || 0) + sh);
       ar.rotation.set((pose.rootX || 0) * D2R, ((pose.rootSpin || 0) % 360) * D2R, (pose.rootZ || 0) * D2R, 'YXZ');
+      if (st.F) { ar.quaternion.premultiply(st.F).multiply(st.Fi); ar.position.applyQuaternion(st.F); }
       const rs = pose.rootS || 1, sy = pose.rootSY || 1, sxz = pose.rootSXZ || 1;
       ar.scale.set(rs * sxz, rs * sy, rs * sxz);
     }
