@@ -1109,6 +1109,7 @@ function FizzEngineModule(Fizz) {
       }
     },
     follow(sky, camera, scene) {
+      if (!sky || !camera) return;
       sky.position.copy(camera.position);
       const u = sky.userData;
       if (!u.sun.visible) return;
