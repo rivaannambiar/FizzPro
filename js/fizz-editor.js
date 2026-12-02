@@ -824,6 +824,7 @@ function objectMenu(o) {
     ...(isModelObj(o) && cutBoxOf(o) ? [{ label: 'Cut out what\'s in the Cut Box', icon: 'model', desc: 'Turns everything inside the red box into its own object', action: () => cutBoxApply(o) }] : []),
     ...(isModelObj(o) && String(U.comp(o, 'MeshRenderer').model).includes('::') ? [{ label: 'Undo all cuts', icon: 'undo', desc: 'Put the model back together', action: () => undoCuts(o) }] : []),
     ...(isModelObj(o) ? [{ label: 'Add a Cut Box', icon: 'cube', desc: 'Cut a door or any piece out of a solid model', action: () => cutBoxStart(o) }] : []),
+    ...(window.Fizz.Tools3 && !S.playing ? Fizz.Tools3.menuFor(o) : []),
     ...(isModelObj(o) ? [{ label: 'Break into parts…', icon: 'model', desc: 'Pull out a door, window or any piece as its own object', action: () => breakApart(o) }] : []),
     { label: 'Make prefab', icon: 'prefab', desc: 'Save a copy you can spawn from code', action: () => makePrefab(o.id) },
     { label: 'Put in Backpack', icon: 'folder', desc: 'Keep a copy you can use in any project', action: () => putInBackpack(o.id) },
@@ -1467,7 +1468,8 @@ function scriptCard(o, c, idx, menu) {
     if (info.error) body.push(h('div', { class: 'card-desc', style: { color: '#ff8a92' }, text: `This script has a mistake on line ${info.error.line}: ${info.error.message}` }));
     else if (info.props.length) {
       body.push(h('div', { class: 'card-desc', text: 'Settings from the top of the script. Change them here for just this object.' }));
-      for (const p of info.props) body.push(varRow(o, c, p));
+      const srcLines = s.code.split('\n');
+      for (const p of info.props) { const ln = srcLines[(p.line || 1) - 1] || ''; const rg = ln.match(/#\s*(-?[\d.]+)\s*(?:to|-|\.\.)\s*(-?[\d.]+)/); if (rg) p.range = [+rg[1], +rg[2]]; const cm = ln.match(/#\s*(.+)$/); if (cm) p.tip = cm[1].trim(); body.push(varRow(o, c, p)); }
     }
   } else body.push(h('div', { class: 'card-desc', text: 'Pick a script, or make a new one from the Project panel.' }));
   return card('Script' + idx, s ? s.name : 'Script', 'script', 'var(--grape)', body, menu);
@@ -1478,12 +1480,18 @@ function varRow(o, c, p) {
   const val = has ? c.vars[p.name] : p.value;
   const set = (v, done) => { c.vars[p.name] = v; if (done !== false) { commit(); renderInspector(); } };
   let input;
-  if (p.kind === 'number') input = numInput(val, (v, done) => set(v, done), { step: Math.abs(p.value) >= 10 ? 1 : 0.1 });
+  if (p.kind === 'number' && p.range) {
+    const [lo, hi] = p.range[0] <= p.range[1] ? p.range : [p.range[1], p.range[0]];
+    const step = Number.isInteger(lo) && Number.isInteger(hi) && hi - lo >= 5 ? 1 : (hi - lo) / 100;
+    const rng = h('input', { type: 'range', min: lo, max: hi, step, value: val, style: { flex: 1 } }); const out = h('span', { text: String(val), style: { minWidth: '34px', textAlign: 'right', font: '700 12px JetBrains Mono, monospace' } });
+    rng.addEventListener('input', () => { out.textContent = rng.value; set(+rng.value, false); }); rng.addEventListener('change', () => set(+rng.value));
+    input = h('div', { style: { display: 'flex', gap: '6px', alignItems: 'center' } }, rng, out);
+  } else if (p.kind === 'number') input = numInput(val, (v, done) => set(v, done), { step: Math.abs(p.value) >= 10 ? 1 : 0.1 });
   else if (p.kind === 'bool') { const cb = h('input', { type: 'checkbox', checked: val ? true : null }); cb.addEventListener('change', () => set(cb.checked)); input = h('label', { class: 'check' }, cb, val ? 'true' : 'false'); }
   else if (p.kind === 'color') { const pk = h('input', { type: 'color', value: /^#[0-9a-f]{6}$/i.test(val) ? val : '#ffffff' }); pk.addEventListener('change', () => set(pk.value)); input = h('div', { class: 'colorf' }, pk, h('input', { class: 'in num', value: val, onchange: e => set(e.target.value) })); }
   else if (p.kind === 'vector') { const arr = Array.isArray(val) ? val : p.value; input = h('div', { class: 'xyz' }, [0, 1, 2].map(i => h('div', { class: 'ax' }, h('span', { text: 'XYZ'[i] }), numInput(arr[i], (v, done) => { const a = (Array.isArray(c.vars[p.name]) ? c.vars[p.name] : arr).slice(); a[i] = v; set(a, done); })))); }
   else { input = h('input', { class: 'in', value: val }); input.addEventListener('change', () => set(input.value)); }
-  const lab = h('label', { text: p.name, title: has ? 'Changed for this object' : 'Same as in the script' });
+  const lab = h('label', { text: p.name, title: (p.tip ? p.tip + '\n' : '') + (has ? 'Changed for this object' : 'Same as in the script') });
   if (has) lab.style.color = 'var(--lemon)';
   const reset = has ? h('button', { class: 'var-reset', title: 'Use the script\'s value', onclick: () => { delete c.vars[p.name]; commit(); renderInspector(); } }, icon('undo')) : null;
   return h('div', { class: 'f' }, lab, h('div', { style: { display: 'flex', gap: '4px', alignItems: 'center' } }, h('div', { style: { flex: 1, minWidth: 0 } }, input), reset));
@@ -1697,6 +1705,15 @@ const Code = {
     this.cm.on('inputRead', (cm, ch) => { if (/[\w.]/.test(ch.text[0] || '') && !cm.state.completionActive) showHints(cm, false); });
     this.cm.on('change', () => this.onChange());
     tipSetup(this.cm);
+    // 💡 explain the line the cursor is on, in plain English
+    const host = $('#code-host'); const strip = h('div', { class: 't3-explain', style: { display: 'none' } });
+    host.parentNode.insertBefore(strip, host.nextSibling);
+    const exBtn = h('button', { class: 'btn small ghost', title: 'Explain the line your cursor is on', style: { marginLeft: '8px' } }, '💡 Explain line');
+    const st0 = $('#code-status'); if (st0 && st0.parentNode) st0.parentNode.insertBefore(exBtn, st0);
+    const explainNow = () => { if (strip.style.display === 'none' || !Fizz.Tools3) return; const cur = this.cm.getCursor(); const all = this.cm.getValue().split('\n'); strip.innerHTML = '<b>Line ' + (cur.line + 1) + ':</b> ' + Fizz.Tools3.explain(all[cur.line], all, cur.line); };
+    exBtn.addEventListener('click', () => { const on = strip.style.display === 'none'; strip.style.display = on ? '' : 'none'; exBtn.classList.toggle('primary', on); Store.pref('explain', on); explainNow(); });
+    if (Store.pref && Store.pref('explain')) { strip.style.display = ''; exBtn.classList.add('primary'); }
+    this.cm.on('cursorActivity', () => explainNow());
     $('#code-status').addEventListener('click', () => { const st = this.status.get(this.current); const e = st && (st.error || (st.warnings && st.warnings[0])); if (e) this.goTo(e.line); });
     $('#cheat-btn').addEventListener('click', () => { $('#code-wrap').classList.toggle('nocheat'); Store.pref('cheat-hidden', $('#code-wrap').classList.contains('nocheat')); setTimeout(() => this.cm.refresh(), 0); });
     if (Store.pref('cheat-hidden')) $('#code-wrap').classList.add('nocheat');
@@ -2673,5 +2690,5 @@ function boot() {
 }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
 window.FizzStudio = { S, V, select, breakApart, cutBoxStart, cutBoxApply, undoCuts, startPlay, stopPlay, loadProject, addObject, importFiles, openScript, showHub, hideHub, exportGame, openLibrary, insertList, playInNewTab,
-  ed: { card, numInput, h, icon, toast, modal, askText, confirmBox, showMenu, commit, renderAll, renderInspector, renderBottom, renderTree, objs, byId, scene, insertList, select, uniqueName, addAsset, saveFile, refreshNode, startPlay, stopPlay, spawnPoint, log, markDirty, rebuildScene, bytesToDataURL, pickFile, importPicture, safeName, newStory, cloneSubtree, Store, get THREE() { return THREE; }, get project() { return S.project; } } };
+  ed: { openScript, switchScene, card, numInput, h, icon, toast, modal, askText, confirmBox, showMenu, commit, renderAll, renderInspector, renderBottom, renderTree, objs, byId, scene, insertList, select, uniqueName, addAsset, saveFile, refreshNode, startPlay, stopPlay, spawnPoint, log, markDirty, rebuildScene, bytesToDataURL, pickFile, importPicture, safeName, newStory, cloneSubtree, Store, get THREE() { return THREE; }, get project() { return S.project; } } };
 })();
