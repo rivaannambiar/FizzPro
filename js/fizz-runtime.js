@@ -686,6 +686,8 @@ function FizzRuntimeModule(Fizz) {
         if (f.lengthSq() < 1e-6) f.set(0, 0, -1); f.normalize();
         mx = f.x * iz - f.z * ix; mz = f.z * iz + f.x * ix;
       }
+      // test-bot autopilot steers the real player
+      if (this.autoMove && c.canMove && !this.ended && !blocked) { mx = this.autoMove.x; mz = view === 'side' ? 0 : this.autoMove.z; if (this.autoMove.jump) { c.jumpBuffer = this.time; this.autoMove.jump = false; } }
       const ml = Math.hypot(mx, mz);
       if (ml > 1) { mx /= ml; mz /= ml; }
       c.moveX = mx; c.moveZ = mz; c.idle = ml < 0.01;
@@ -696,9 +698,14 @@ function FizzRuntimeModule(Fizz) {
       this.groundCheck(o);
       const now = this.time;
       if (c.grounded) { c.lastGrounded = now; c.jumpsLeft = pc.doubleJump ? 1 : 0; }
-      let tvx = mx * speed, tvz = mz * speed;
+      // surfaces: ice slides, mud slows, rubber bounces (Surface component)
+      const surf = c.grounded && c.groundBody && c.groundBody.rto ? c.groundBody.rto.surface : null;
+      const sMul = surf && surf.speed ? surf.speed : 1;
+      let tvx = mx * speed * sMul, tvz = mz * speed * sMul;
       if (c.grounded && c.groundBody && c.groundBody.type === this.CANNON.Body.KINEMATIC) { tvx += c.groundBody.velocity.x; tvz += c.groundBody.velocity.z; }
-      const v = b.velocity, accel = c.grounded ? 60 : (view === 'side' ? 45 : 16);
+      const v = b.velocity, accel = c.grounded ? (surf && surf.grip !== undefined ? 60 * surf.grip : 60) : (view === 'side' ? 45 : 16);
+      if (surf && surf.bounce && c.fallSpeed > 3 && !c.jumping) { v.y = c.fallSpeed * surf.bounce; c.jumping = true; c.jumpCut = true; c.lastGrounded = -1; }
+      c.fallSpeed = c.grounded ? 0 : Math.max(0, -v.y);
       v.x = approach(v.x, tvx, accel * dt); v.z = approach(v.z, tvz, accel * dt);
       if ((this.pressedNow.has('space') || (view === 'side' && (this.pressedNow.has('w') || this.pressedNow.has('up')))) && pc.canJump !== false && c.canMove && !this.ended && !blocked && !c.crawling) c.jumpBuffer = now;
       if (now - c.jumpBuffer < 0.14) {
@@ -709,7 +716,7 @@ function FizzRuntimeModule(Fizz) {
       if (c.grounded && v.y <= 0.05) { c.jumping = false; c.jumpCut = false; }
       // platformer feel: let go of jump early for a short hop
       if (view === 'side' && c.jumping && !c.jumpCut && v.y > 0 && !this.keys.has('space') && !this.keys.has('w') && !this.keys.has('up')) { v.y *= 0.6; c.jumpCut = true; }
-      if (c.grounded && !c.jumping && c.idle) { v.x = approach(v.x, tvx, 120 * dt); v.z = approach(v.z, tvz, 120 * dt); }
+      if (c.grounded && !c.jumping && c.idle && !(surf && surf.grip !== undefined && surf.grip < 0.5)) { v.x = approach(v.x, tvx, 120 * dt); v.z = approach(v.z, tvz, 120 * dt); }
       if (view === 'side' && o.flatLook && o.node.userData.mesh) {
         const pm = o.node.userData.mesh;
         if (Math.abs(mx) > 0.01) pm.scale.x = Math.abs(pm.scale.x) * (mx < 0 ? -1 : 1);
@@ -1926,7 +1933,7 @@ function FizzRuntimeModule(Fizz) {
   Fizz.Export = {
     html(project, opts) {
       opts = opts || {};
-      const keep = ['lang', 'docs', 'engine', 'runtime', 'library', 'maker', 'kit', 'kit2', 'kit3'];
+      const keep = ['lang', 'docs', 'engine', 'runtime', 'library', 'maker', 'kit', 'kit2', 'kit3', 'kit4'];
       const mods = (Fizz.__modules || []).filter(m => keep.includes(m.name));
       const seen = new Set();
       const code = mods.filter(m => !seen.has(m.name) && seen.add(m.name)).map(m => '(' + m.fn.toString() + ')(window.Fizz = window.Fizz || {});').join('\n\n');
