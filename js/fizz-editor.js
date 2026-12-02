@@ -531,7 +531,8 @@ function frame(now) {
   if (V.viewHelper) V.viewHelper.center.copy(V.pivot);
   applyGizmoSettings();
   const codeOpen = S.tab !== 'scene' && S.tab !== 'game';
-  if (S.playing && S.rt) {
+  if (S.playing && S.rt && !S.rt._ready) { /* still loading: don't run physics yet */ }
+  else if (S.playing && S.rt) {
     S.rt.update(S.paused ? 0 : dt);
     if (S.paused && S.rt) S.rt.paused = true;
     if (!codeOpen) {
@@ -2256,7 +2257,7 @@ async function startPlay() {
       onReload: () => {} });
     await S.rt.load();
     resizeView();
-    S.rt.start();
+    S.rt.start(); S.rt._ready = true;
   } catch (e) {
     console.error(e);
     log({ kind: 'error', text: 'The game could not start: ' + e.message });
