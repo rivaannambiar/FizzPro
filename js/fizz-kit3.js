@@ -92,6 +92,7 @@ function FizzKit3Module(Fizz) {
     if (rt.on) rt.on(window, 'keydown', e => { if (rt.paused && rt.k3 && rt.k3.pauseEl && (e.key === 'Escape' || e.key.toLowerCase() === (c.pause.key || 'p'))) { e.preventDefault(); K3.pause(rt, false); } });
     buildLayouts(rt);
     if (typeof window !== 'undefined' && window.FizzStudio && !rt.opts.exported) setupTweak(rt);
+    if (typeof window !== 'undefined' && (window.FIZZ_DEBUG || (window.FizzStudio && !rt.opts.exported))) setupChaosButton(rt);
   });
   K.hook('key', (rt, key) => {
     const c = cfg(rt);
@@ -500,6 +501,26 @@ function FizzKit3Module(Fizz) {
     for (const d of k.ui.querySelectorAll('.t,.b,.bar')) { const e = d._e; if (!e) continue; if (e.type === 'bar') { const v = +rt.vm.globals.get(e.var) || (e.var === 'money' ? K.money(rt) : 0), mx = +e.max || 100; d._bar.style.width = clamp(v / mx * 100, 0, 100) + '%'; } else if (e.text && e.text.includes('{') && !d._custom) d.textContent = fill(rt, e.text); }
   }
 
+  /* ------------------------------------------------ Chaos Monkeys button (studio, full screen and test tabs) */
+  function setupChaosButton(rt) {
+    const b = el('button', 'fz3-pbtn', '🐒'); b.style.right = (window.FizzStudio && !rt.opts.exported ? 106 : 58) + 'px'; b.title = 'Chaos Monkeys: let test bots loose';
+    b.addEventListener('pointerdown', e => e.stopPropagation());
+    b.addEventListener('click', e => {
+      e.stopPropagation(); if (document.pointerLockElement) document.exitPointerLock();
+      const k = rt.k3;
+      if (k.bots && k.bots.some(x => !x.o.destroyed)) { if (k.chaosPanel) { k.chaosPanel.remove(); k.chaosPanel = null; } else chaosPanel(rt); return; }
+      const old = rt.kit.ui.querySelector('.fz3-chaospick'); if (old) { old.remove(); return; }
+      const m = el('div', 'fz3-chaos fz3-chaospick'); m.addEventListener('pointerdown', ev => ev.stopPropagation()); m.addEventListener('click', ev => ev.stopPropagation());
+      m.appendChild(el('h4', '', '🐒 Chaos Monkeys'));
+      m.appendChild(el('div', '', 'Let test bots loose in your game. They run around, open doors, grab items and press E on things, and report anything that breaks.'));
+      const row = el('div'); row.style.marginTop = '8px';
+      for (const n of [10, 25, 50]) { const nb = el('button', '', n + ' bots'); nb.addEventListener('click', () => { m.remove(); K3.chaos(rt, n); }); row.appendChild(nb); }
+      const cancel = el('button', '', 'Cancel'); cancel.style.background = '#555'; cancel.addEventListener('click', () => m.remove()); row.appendChild(cancel);
+      m.appendChild(row); rt.kit.ui.appendChild(m);
+    });
+    rt.kit.ui.appendChild(b);
+  }
+
   /* ------------------------------------------------ live tweak (inside the studio only) */
   function setupTweak(rt) {
     const b = el('button', 'fz3-pbtn', '🎛'); b.style.right = '58px'; b.title = 'Live tweak: click an object in the game to change it while playing';
@@ -568,7 +589,11 @@ function FizzKit3Module(Fizz) {
   function chaosPanel(rt) {
     const k = rt.k3; if (k.chaosPanel) k.chaosPanel.remove();
     const p = el('div', 'fz3-chaos'); p.addEventListener('pointerdown', e => e.stopPropagation()); p.addEventListener('click', e => e.stopPropagation());
-    p.appendChild(el('h4', '', '🐒 Chaos Monkeys'));
+    const head = el('h4', '', '🐒 Chaos Monkeys');
+    const x = el('button', '', '✕'); x.title = 'Close this window (the bots keep going; press 🐒 to open it again)';
+    Object.assign(x.style, { float: 'right', background: '#444', padding: '2px 9px', margin: '0' });
+    x.addEventListener('click', () => { p.remove(); k.chaosPanel = null; });
+    head.prepend(x); p.appendChild(head);
     const cv = document.createElement('canvas'); cv.width = 260; cv.height = 180; p.appendChild(cv);
     const stats = el('div', 'st'); p.appendChild(stats);
     const ctl = el('div'); const follow = el('button', '', '🎥 Follow next bot'), stop = el('button', '', '⏹ Stop bots'), copy = el('button', '', '📋 Copy report');
