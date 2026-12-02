@@ -2398,7 +2398,7 @@ function openProjectFile(file) {
 function downloadProject() { autosave(); saveFile(safeName(S.project.name) + '.fizz.json', JSON.stringify(S.project), 'application/json'); }
 function playInNewTab() {
   try {
-    const html = Fizz.Export.html(S.project);
+    const html = Fizz.Export.html(S.project, { debug: true });
     const url = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
     const w = window.open(url, '_blank');
     if (!w) { toast('This page can\'t open new tabs, so the game was downloaded. Open the file to play full screen.'); saveFile(safeName(S.project.name) + '.html', html, 'text/html'); }
