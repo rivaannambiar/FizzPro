@@ -307,7 +307,7 @@ function buildNode(o) {
   V.nodes.set(o.id, node);
   node.visible = o.active !== false;
   const lc = U.comp(o, 'Light'), cam = U.comp(o, 'Camera'), mr = U.comp(o, 'MeshRenderer');
-  const isUI = U.comp(o, 'UIText') || U.comp(o, 'UIButton');
+  const isUI = isUIObj(o);
   let kind = null;
   if (lc) kind = lc.kind === 'sun' ? 'sun' : lc.kind; else if (cam) kind = 'camera'; else if (!mr && !isUI && !U.comp(o, 'PlayerController') && !objs().some(x => x.parent === o.id)) kind = kitIconFor(o) || 'empty';
   if (kind) { const ic = makeIconSprite(kind); ic.visible = S.showIcons; node.add(ic); V.icons.set(o.id, ic); }
@@ -344,7 +344,7 @@ function refreshNode(o, transformOnly) {
   Fizz.Build.rebuildVisual(node, o, { onModelLoaded: id => { const ob = byId(id); if (ob) refreshNode(ob); } });
   addPathLine(o, node);
   node.name = o.name;
-  node.visible = o.active !== false && !(U.comp(o, 'UIText') || U.comp(o, 'UIButton'));
+  node.visible = o.active !== false && !(isUIObj(o));
 }
 function nodeOwner(obj3d) { let n = obj3d; while (n) { if (n.userData && n.userData.fizzId) return n.userData.fizzId; n = n.parent; } return null; }
 
@@ -506,7 +506,7 @@ function attachGizmo() {
   if (!V.gizmo) return;
   const node = S.sel && V.nodes.get(S.sel);
   const o = S.sel && byId(S.sel);
-  const isUI = o && (U.comp(o, 'UIText') || U.comp(o, 'UIButton'));
+  const isUI = o && (isUIObj(o));
   if (node && S.tool !== 'view' && !S.playing && !isUI) { V.gizmo.attach(node); V.gizmo.getHelper().visible = true; }
   else { V.gizmo.detach(); V.gizmo.getHelper().visible = false; }
   applyGizmoSettings();
@@ -599,13 +599,16 @@ const ADD = {
   camera: () => Fizz.newObject('Main Camera', [{ type: 'Camera' }], { rotation: [15, 0, 0] }),
   uitext: () => Fizz.newObject('ScoreText', [{ type: 'UIText' }]),
   uibutton: () => Fizz.newObject('Button', [{ type: 'UIButton' }]),
+  uiimage: () => Fizz.newObject('Picture', [{ type: 'UIImage' }]),
+  uibar: () => Fizz.newObject('Health Bar', [{ type: 'UIBar' }]),
+  uipanel: () => Fizz.newObject('Panel', [{ type: 'UIPanel' }]),
   path: () => Fizz.newObject('Path', [{ type: 'Path' }]),
 };
 function addObject(kind, opts) {
   if (S.playing) return toast('Stop the game first to add things.');
   const o = ADD[kind]();
   o.name = uniqueName(o.name);
-  const isUI = U.comp(o, 'UIText') || U.comp(o, 'UIButton');
+  const isUI = isUIObj(o);
   if (!isUI && !(opts && opts.keepPos)) {
     const sp = spawnPoint();
     const mr = U.comp(o, 'MeshRenderer');
@@ -932,7 +935,7 @@ function addMenuItems(parent) {
     { head: 'Lights & camera' },
     A('Sun', 'sun', 'sun'), A('Point Light', 'point', 'bulb'), A('Spot Light', 'spot', 'spot'), A('Camera', 'camera', 'camera'),
     { head: 'Screen (UI)' },
-    A('UI Text', 'uitext', 'text', 'Words on the screen, like a score'), A('UI Button', 'uibutton', 'button'),
+    A('UI Text', 'uitext', 'text', 'Words on the screen, like a score'), A('UI Button', 'uibutton', 'button'), A('UI Image', 'uiimage', 'image', 'A picture on the screen'), A('UI Bar', 'uibar', 'shape', 'Health, energy or progress'), A('UI Panel', 'uipanel', 'shape', 'A box for menus'),
     { head: 'Ready-made' },
     { label: 'Asset Library…', icon: 'sparkle', desc: 'Doors, keys, TVs, cars, lockers, fire, elevators, chess…', action: () => openLibrary(parent) },
     { label: 'Characters', icon: 'player', desc: 'People, monsters and animals that can walk, run, dance and talk', submenu: characterMenu(parent) },
@@ -1109,10 +1112,38 @@ const FIELDS = {
     { k: 'offsetY', label: 'Offset Y', type: 'number', step: 2, ui: true },
     { k: 'fontSize', label: 'Size', type: 'number', step: 1, min: 6, ui: true },
     { k: 'color', label: 'Text color', type: 'color', ui: true },
-    { k: 'background', label: 'Button color', type: 'color', ui: true }
+    { k: 'background', label: 'Button color', type: 'color', ui: true },
+    { k: 'width', label: 'Width', type: 'number', step: 10, min: 0, ui: true },
+    { k: 'action', label: 'When clicked', type: 'select', options: () => UI_ACTIONS, ui: true },
+    { k: 'actionValue', label: 'Which', type: 'text', when: c => c.action && !['none', 'restart', 'pause'].includes(c.action), ui: true }
+  ],
+  UIImage: [
+    { k: 'picture', label: 'Picture', type: 'picture', ui: true },
+    { k: 'anchor', label: 'Position', type: 'anchor', ui: true },
+    { k: 'offsetX', label: 'Offset X', type: 'number', step: 2, ui: true }, { k: 'offsetY', label: 'Offset Y', type: 'number', step: 2, ui: true },
+    { k: 'width', label: 'Width', type: 'number', step: 10, min: 4, ui: true }, { k: 'height', label: 'Height', type: 'number', step: 10, min: 4, ui: true },
+    { k: 'fit', label: 'Fit', type: 'select', options: () => [['contain', 'Whole picture'], ['cover', 'Fill (crop)'], ['stretch', 'Stretch']], ui: true },
+    { k: 'round', label: 'Round corners', type: 'number', step: 2, min: 0, ui: true }, { k: 'opacity', label: 'Opacity', type: 'number', step: 0.05, min: 0, max: 1, ui: true }
+  ],
+  UIBar: [
+    { k: 'variable', label: 'Shows variable', type: 'text', ui: true }, { k: 'max', label: 'Full at', type: 'text', ui: true }, { k: 'value', label: 'Value (if no variable)', type: 'number', ui: true },
+    { k: 'label', label: 'Label', type: 'text', ui: true },
+    { k: 'anchor', label: 'Position', type: 'anchor', ui: true },
+    { k: 'offsetX', label: 'Offset X', type: 'number', step: 2, ui: true }, { k: 'offsetY', label: 'Offset Y', type: 'number', step: 2, ui: true },
+    { k: 'width', label: 'Width', type: 'number', step: 10, min: 10, ui: true }, { k: 'height', label: 'Height', type: 'number', step: 2, min: 4, ui: true },
+    { k: 'color', label: 'Fill color', type: 'color', ui: true }, { k: 'lowColor', label: 'Low color', type: 'color', ui: true }
+  ],
+  UIPanel: [
+    { k: 'anchor', label: 'Position', type: 'anchor', ui: true },
+    { k: 'offsetX', label: 'Offset X', type: 'number', step: 2, ui: true }, { k: 'offsetY', label: 'Offset Y', type: 'number', step: 2, ui: true },
+    { k: 'width', label: 'Width', type: 'number', step: 10, min: 4, ui: true }, { k: 'height', label: 'Height', type: 'number', step: 10, min: 4, ui: true },
+    { k: 'color', label: 'Color', type: 'color', ui: true }, { k: 'opacity', label: 'Opacity', type: 'number', step: 0.05, min: 0, max: 1, ui: true },
+    { k: 'round', label: 'Round corners', type: 'number', step: 2, min: 0, ui: true }, { k: 'border', label: 'Border color', type: 'color', ui: true }
   ]
 };
-const COMP_ICON = { MeshRenderer: ['shape', 'var(--lemon)'], Collider: ['collider', 'var(--lime)'], Rigidbody: ['physics', 'var(--orange)'], PlayerController: ['player', 'var(--cherry)'], Light: ['sun', 'var(--lemon)'], Camera: ['camera', 'var(--berry)'], Script: ['script', 'var(--grape)'], UIText: ['text', 'var(--berry)'], UIButton: ['button', 'var(--berry)'] };
+const UI_ACTIONS = [['none', 'Nothing (use a script)'], ['scene', 'Go to a scene'], ['restart', 'Restart the level'], ['message', 'Send a message'], ['toggle', 'Show/hide a UI piece'], ['show', 'Show a UI piece'], ['hide', 'Hide a UI piece'], ['pause', 'Pause / unpause'], ['win', 'Win'], ['lose', 'Lose'], ['link', 'Open a web link']];
+function isUIObj(o) { return !!(o && Fizz.Runtime && Fizz.Runtime.uiKind && Fizz.Runtime.uiKind(o)); }
+const COMP_ICON = { UIImage: ['image', 'var(--berry)'], UIBar: ['shape', 'var(--berry)'], UIPanel: ['shape', 'var(--berry)'], MeshRenderer: ['shape', 'var(--lemon)'], Collider: ['collider', 'var(--lime)'], Rigidbody: ['physics', 'var(--orange)'], PlayerController: ['player', 'var(--cherry)'], Light: ['sun', 'var(--lemon)'], Camera: ['camera', 'var(--berry)'], Script: ['script', 'var(--grape)'], UIText: ['text', 'var(--berry)'], UIButton: ['button', 'var(--berry)'] };
 const closedCards = new Set(Store.pref('closed-cards') || []);
 
 function scrubLabel(label, get, set, step) {
@@ -1157,7 +1188,7 @@ function renderInspector() {
   });
   box.appendChild(h('div', { class: 'insp-head' }, active, name, h('div', { class: 'meta' }, h('label', { class: 'mini', text: 'Tag' }), tag, h('span', { class: 'spacer' }), h('button', { class: 'round-btn', title: 'More', onclick: e => showMenu(e.currentTarget, objectMenu(o)) }, icon('more')))));
   if (dis) box.appendChild(h('div', { class: 'card-desc', style: { padding: '8px 12px', color: 'var(--lime)' }, text: 'Playing: these numbers update live. Edits made now are not kept.' }));
-  const isUI = U.comp(o, 'UIText') || U.comp(o, 'UIButton');
+  const isUI = isUIObj(o);
   if (!isUI) box.appendChild(transformCard(o));
   o.components.forEach((c, idx) => box.appendChild(componentCard(o, c, idx)));
   const addBtn = h('button', { class: 'btn primary wide' }, icon('plus'), 'Add Component');
@@ -1509,7 +1540,7 @@ function addComponentItems(o) {
     const def = Fizz.Components[type];
     items.push({ label: def.label, icon: COMP_ICON[type][0], desc: def.desc, disabled: type !== 'Script' && has(type), action: () => { o.components.push(Fizz.makeComponent(type, extra)); if (type === 'Rigidbody' && !has('Collider')) o.components.push(Fizz.makeComponent('Collider')); refreshNode(o); renderInspector(); renderTree(); commit(); } });
   };
-  ['MeshRenderer', 'Collider', 'Rigidbody', 'PlayerController', 'Light', 'Camera', 'UIText', 'UIButton'].forEach(t => A(t));
+  ['MeshRenderer', 'Collider', 'Rigidbody', 'PlayerController', 'Light', 'Camera', 'UIText', 'UIButton', 'UIImage', 'UIBar', 'UIPanel'].forEach(t => A(t));
   if (Fizz.Kit) {
     const cats = {};
     for (const t of Fizz.Kit.order) { const sp = Fizz.Kit.specs[t]; (cats[sp.cat || 'Gameplay'] = cats[sp.cat || 'Gameplay'] || []).push(t); }
@@ -1629,11 +1660,9 @@ function renderUIPreview() {
   if (S.playing && S.tab === 'game') return;
   if (S.playing) return;
   for (const o of objs()) {
-    const u = U.comp(o, 'UIButton') || U.comp(o, 'UIText');
-    if (!u || o.active === false) continue;
-    const btn = !!U.comp(o, 'UIButton');
-    const el = h('div', { class: 'fz-ui ' + (btn ? 'fz-btn' : '') + ' f-' + (u.font || 'bubbly') + (!btn && u.background ? ' bg' : '') + (S.sel === o.id ? ' sel' : ''), text: u.text, style: { fontSize: (+u.fontSize || 24) + 'px', color: u.color || '#fff', background: btn ? (u.background || '#ff4f5a') : '' } });
-    Fizz.Runtime.placeUI(el, u);
+    if (!isUIObj(o) || o.active === false) continue;
+    const el = Fizz.Runtime.buildUIEl(o, { editor: true });
+    if (S.sel === o.id) el.classList.add('sel');
     el.addEventListener('pointerdown', e => { e.stopPropagation(); select(o.id); });
     box.appendChild(el);
   }
@@ -2650,7 +2679,7 @@ function snapTemplate(p) {
   const hemi = new THREE.HemisphereLight('#fff', '#444', 1); sc.add(hemi);
   Fizz.Sky.apply(sky, sc, st, hemi);
   const nodes = new Map();
-  for (const o of p.scenes[0].objects) { if (o.active === false || U.comp(o, 'UIText') || U.comp(o, 'UIButton')) { nodes.set(o.id, new THREE.Group()); continue; } nodes.set(o.id, Fizz.Build.createNode(o, {})); }
+  for (const o of p.scenes[0].objects) { if (o.active === false || isUIObj(o)) { nodes.set(o.id, new THREE.Group()); continue; } nodes.set(o.id, Fizz.Build.createNode(o, {})); }
   for (const o of p.scenes[0].objects) (o.parent && nodes.get(o.parent) || sc).add(nodes.get(o.id));
   const cam = new THREE.PerspectiveCamera(48, 640 / 300, 0.1, 1500);
   const box = new THREE.Box3();
