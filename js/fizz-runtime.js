@@ -721,7 +721,7 @@ function FizzRuntimeModule(Fizz) {
         const pm = o.node.userData.mesh;
         if (Math.abs(mx) > 0.01) pm.scale.x = Math.abs(pm.scale.x) * (mx < 0 ? -1 : 1);
       } else if (view !== 'first' && !c.idle && (!o.parent)) {
-        const target = Math.atan2(mx, mz);
+        const target = Math.atan2(mx, mz) + this.faceOffset(o);
         const e = o.node.rotation;
         o.node.rotation.set(0, angleLerp(e.y, target, 1 - Math.exp(-c.turnSpeed * dt)), 0, 'YXZ');
       }
@@ -911,7 +911,13 @@ function FizzRuntimeModule(Fizz) {
       else { const p = this.posOf(o); this.setWorldPos(o, new L.Vec(p.x + vx * dt, p.y, p.z + vz * dt)); }
       if (Math.abs(vx) + Math.abs(vz) > 0.01) this.setYaw(o, Math.atan2(vx, vz), 1 - Math.exp(-10 * dt));
     }
+    faceOffset(o) {
+      if (o._faceOff !== undefined) return o._faceOff;
+      const mr = (o.data.components || []).find(c => c.type === 'MeshRenderer');
+      const f = mr && mr.front; return (o._faceOff = f === 'back' ? Math.PI : f === 'right' ? -Math.PI / 2 : f === 'left' ? Math.PI / 2 : 0);
+    }
     setYaw(o, yaw, t) {
+      yaw += this.faceOffset(o);
       const e = o.node.rotation;
       const y = t === undefined ? yaw : angleLerp(e.y, yaw, t);
       o.node.rotation.set(0, y, 0, 'YXZ');
