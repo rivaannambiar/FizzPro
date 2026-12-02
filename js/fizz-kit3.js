@@ -514,7 +514,7 @@ function FizzKit3Module(Fizz) {
       m.appendChild(el('h4', '', '🐒 Chaos Monkeys'));
       m.appendChild(el('div', '', 'Let test bots loose in your game. They run around, open doors, grab items and press E on things, and report anything that breaks.'));
       const row = el('div'); row.style.marginTop = '8px';
-      { const nb = el('button', '', '🧭 Autopilot only'); nb.title = 'No bots: just let Fizz drive your player (beat the game, try to lose, or follow your orders)'; nb.style.background = '#5a3dff'; nb.addEventListener('click', () => { m.remove(); K3.chaos(rt, 0); }); row.appendChild(nb); }
+      { const nb = el('button', '', '🐒 Just the Test Monkey'); nb.title = 'No crowd: one Test Monkey that tries to beat (or lose) your game, or follows your orders'; nb.style.background = '#5a3dff'; nb.addEventListener('click', () => { m.remove(); K3.chaos(rt, 0); }); row.appendChild(nb); }
       for (const n of [10, 25, 50]) { const nb = el('button', '', n + ' bots'); nb.addEventListener('click', () => { m.remove(); K3.chaos(rt, n); }); row.appendChild(nb); }
       const cancel = el('button', '', 'Cancel'); cancel.style.background = '#555'; cancel.addEventListener('click', () => m.remove()); row.appendChild(cancel);
       m.appendChild(row); rt.kit.ui.appendChild(m);
@@ -571,8 +571,8 @@ function FizzKit3Module(Fizz) {
     k.chaosBox = box;
     const spawnAt = rt.player ? rt.posOf(rt.player) : new L.Vec(0, 2, 0);
     for (let i = 0; i < count; i++) {
-      const p = Fizz.Maker.random(1000 + i * 7919);
-      const list = Fizz.Maker.objects(p, { name: 'Bot ' + (i + 1), tag: 'Bot' });
+      const p = K3.monkeyLook(1000 + i * 7919);
+      const list = Fizz.Maker.objects(p, { name: 'Monkey ' + (i + 1), tag: 'Bot' });
       const a = i / count * Math.PI * 2, r = 2 + (i % 5) * 1.2;
       const made = rt.instantiate(list, new L.Vec(spawnAt.x + Math.cos(a) * r, spawnAt.y + 1, spawnAt.z + Math.sin(a) * r), false);
       const o = made && made[0]; if (!o) continue;
@@ -583,7 +583,7 @@ function FizzKit3Module(Fizz) {
     window.addEventListener('error', onErr); k.chaosOff = () => window.removeEventListener('error', onErr);
     const origLog = rt.log; if (origLog && !rt._chaosWrapped) { rt._chaosWrapped = true; rt.log = function (m) { if (m && (m.kind === 'error' || m.type === 'error')) { k.chaosStats.errors++; log(rt, '❌ ' + (m.text || m.message || 'script error')); } return origLog.apply(this, arguments); }; }
     chaosPanel(rt);
-    if (k.bots.length) log(rt, `🐒 ${k.bots.length} Chaos Monkeys let loose! Roles: explorers, finishers, breakers and button-pressers.`); else log(rt, '🧭 Autopilot ready. Pick a button or type an order.');
+    if (k.bots.length) log(rt, `🐒 ${k.bots.length} Chaos Monkeys let loose! Jobs: explorers, finishers, breakers and button-tappers.`); else log(rt, '🐒 Ready. Send the Test Monkey in, drive a monkey, or type an order.');
     return k.bots.length;
   };
   function log(rt, t) { const k = rt.k3; const s = Math.floor((k.chaosStats ? k.chaosStats.t : 0)); k.chaosLog.push(`[${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}] ${t}`); if (k.chaosLog.length > 300) k.chaosLog.shift(); k.logDirty = true; }
@@ -597,23 +597,24 @@ function FizzKit3Module(Fizz) {
     head.prepend(x); p.appendChild(head);
     const cv = document.createElement('canvas'); cv.width = 260; cv.height = 180; p.appendChild(cv);
     const stats = el('div', 'st'); p.appendChild(stats);
-    const ctl = el('div'); const follow = el('button', '', '🎥 Follow next bot'), stop = el('button', '', '⏹ Stop bots'), copy = el('button', '', '📋 Copy report');
-    follow.addEventListener('click', () => { const live = k.bots.filter(b => !b.o.destroyed); if (!live.length) return; const i = k.follow ? (live.indexOf(k.follow) + 1) % (live.length + 1) : 0; k.follow = i < live.length ? live[i] : null; follow.textContent = k.follow ? `🎥 Watching Bot ${k.follow.id} (next)` : '🎥 Follow next bot'; });
-    stop.addEventListener('click', () => { K3.pilot(rt, null); for (const b of k.bots) if (!b.o.destroyed) rt.destroyObj(b.o); k.bots = []; k.follow = null; if (k.chaosOff) k.chaosOff(); p.remove(); k.chaosPanel = null; });
+    const ctl = el('div'); const follow = el('button', '', '🎥 Watch next monkey'), stop = el('button', '', '⏹ Stop all'), copy = el('button', '', '📋 Copy report');
+    follow.addEventListener('click', () => { const live = k.bots.filter(b => !b.o.destroyed); if (!live.length) return; const i = k.follow ? (live.indexOf(k.follow) + 1) % (live.length + 1) : 0; k.follow = i < live.length ? live[i] : null; follow.textContent = k.follow ? `🎥 Watching Monkey ${k.follow.id} (next)` : '🎥 Watch next monkey'; });
+    stop.addEventListener('click', () => { K3.pilot(rt, null); K3.drive(rt, null); for (const b of k.bots) if (!b.o.destroyed) rt.destroyObj(b.o); k.bots = []; k.follow = null; if (k.chaosOff) k.chaosOff(); p.remove(); k.chaosPanel = null; });
     copy.addEventListener('click', () => { const s = k.chaosStats; const txt = `Chaos Monkeys report\nBots: ${k.bots.length}\nTime: ${Math.round(s.t)} s\nActions: ${s.actions}\nDoors used: ${s.doors}\nItems grabbed: ${s.items}\nJumps: ${s.jumps}\nFell out of the world: ${s.falls}\nGot stuck: ${s.stuck}\nErrors: ${s.errors}\nExplored: ${k.visited.size} areas\n\n` + k.chaosLog.join('\n'); try { navigator.clipboard.writeText(txt); K.toast(rt, 'Report copied'); } catch (e) { /* */ } });
     ctl.append(follow, stop, copy); p.appendChild(ctl);
     const pil = el('div'); const pst = el('div', 'pst'); Object.assign(pst.style, { font: '700 12px Nunito,sans-serif', color: '#ffd166', margin: '4px 2px', minHeight: '15px' });
     const pb = (t, tip, fn) => { const b = el('button', '', t); b.title = tip; b.style.background = '#5a3dff'; b.addEventListener('click', fn); pil.appendChild(b); };
-    pb('🏁 Beat the game', 'Takes over YOUR player and tries to win: grabs items, opens doors, presses things and heads for the exit', () => K3.pilot(rt, 'win'));
-    pb('💀 Try to lose', 'Takes over your player and runs into enemies, hazards and off edges, to test that losing works', () => K3.pilot(rt, 'lose'));
-    pb('🧭 Explore', 'Your player walks everywhere it can reach', () => K3.pilot(rt, 'explore'));
+    pb('🏁 Monkey: beat it', 'Sends the Test Monkey in to win: it dodges danger, runs from enemies, jumps gaps, grabs items, opens doors, taps buttons and heads for the exit', () => K3.pilot(rt, 'win'));
+    pb('💀 Monkey: lose', 'The Test Monkey runs into enemies, hazards and off edges, to check that losing works', () => K3.pilot(rt, 'lose'));
+    pb('🧭 Monkey: explore', 'The Test Monkey walks everywhere it can reach', () => K3.pilot(rt, 'explore'));
+    pb('🎮 Drive a monkey', 'Control a monkey yourself with WASD, Space, Shift and E. Your own player waits where it is.', () => { if (k.drive) { K3.drive(rt, null); return; } const live = k.bots.filter(b => !b.o.destroyed); if (!live.length) { const n = K3.chaos(rt, 1); void n; } const pick = (k.follow && !k.follow.o.destroyed) ? k.follow : k.bots.filter(b => !b.o.destroyed)[0]; if (pick) K3.drive(rt, pick); });
     p.appendChild(pil); p.appendChild(pst);
     const ord = el('div'); Object.assign(ord.style, { display: 'flex', gap: '4px', marginTop: '4px' });
-    const who = document.createElement('select'); for (const [v, t] of [['player', 'Me'], ['all', 'All bots'], ['watched', 'Watched bot']]) { const op = document.createElement('option'); op.value = v; op.textContent = t; who.appendChild(op); }
-    const inp = document.createElement('input'); inp.placeholder = 'Tell it: go to Door, pick up Key, use Lever, jump, follow me, stop…';
+    const who = document.createElement('select'); for (const [v, t] of [['test', 'Test Monkey'], ['all', 'All monkeys'], ['watched', 'Watched monkey']]) { const op = document.createElement('option'); op.value = v; op.textContent = t; who.appendChild(op); }
+    const inp = document.createElement('input'); inp.placeholder = 'Tell it: go to Door, pick up Key, tap Button, jump, follow me, stop…';
     for (const e2 of [who, inp]) Object.assign(e2.style, { background: '#241b2b', color: '#fff', border: '1px solid #4a3a55', borderRadius: '8px', padding: '4px 6px', font: '600 12px Nunito,sans-serif', minWidth: 0 });
     inp.style.flex = '1';
-    const send = () => { const t = inp.value.trim(); if (!t) return; const w = who.value === 'watched' ? (k.follow ? 'bot ' + k.follow.id : 'all') : who.value; log(rt, '🗣 You: ' + t + (w === 'player' ? '' : ` (to ${w})`)); const r = K3.order(rt, t, w); if (r) log(rt, r); inp.value = ''; };
+    const send = () => { const t = inp.value.trim(); if (!t) return; const w = who.value === 'watched' ? (k.follow ? 'bot ' + k.follow.id : 'all') : who.value; log(rt, '🗣 You: ' + t + (w === 'test' ? ' (to the Test Monkey)' : ` (to ${w.replace('bot', 'monkey')})`)); const r = K3.order(rt, t, w); if (r) log(rt, r); inp.value = ''; };
     inp.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') send(); });
     inp.addEventListener('keyup', e => e.stopPropagation());
     ord.append(who, inp); p.appendChild(ord);
@@ -635,11 +636,12 @@ function FizzKit3Module(Fizz) {
   function world(rt) {
     const k = rt.k3; if (k.worldCache && rt.time - k.worldCache.t < 0.5) return k.worldCache;
     const bots = new Set((k.bots || []).map(b => b.o));
-    const W = { t: rt.time, doors: [], items: [], inter: [], goals: [], hazards: [], triggers: [] };
-    for (const e of rt.kit.entries) { if (!visibleObj(e.o) || bots.has(e.o)) continue; const ty = e.c.type; if (ty === 'Door') W.doors.push(e); else if (ty === 'Item') W.items.push(e); else if (e.spec.interact && !SKIP_USE.has(ty)) W.inter.push(e); if (/^(Damage|Hazard|Enemy|Chaser|AIBrain|Patrol|Killzone)$/.test(ty)) W.hazards.push(e.o); }
-    for (const o of rt.objects) { if (!visibleObj(o) || o.isPlayer || bots.has(o)) continue; const n = (o.name || '') + ' ' + tagsOf(o); if (GOAL_RX.test(n)) W.goals.push(o); if (HAZ_RX.test(n) && !W.hazards.includes(o)) W.hazards.push(o); if ((o.data.components || []).some(c => c.type === 'Collider' && c.isTrigger)) W.triggers.push(o); }
+    const W = { t: rt.time, doors: [], items: [], inter: [], goals: [], hazards: [], triggers: [], chasers: [], clicks: [] };
+    for (const e of rt.kit.entries) { if (!visibleObj(e.o) || bots.has(e.o)) continue; const ty = e.c.type; if (ty === 'Door') W.doors.push(e); else if (ty === 'Item') W.items.push(e); else if (e.spec.interact && !SKIP_USE.has(ty)) W.inter.push(e); if (/^(Damage|Hazard|Enemy|Chaser|AIBrain|Patrol|Killzone)$/.test(ty)) { W.hazards.push(e.o); if (/^(Enemy|Chaser|AIBrain)$/.test(ty)) W.chasers.push(e.o); } }
+    for (const o of rt.objects) { if (!visibleObj(o) || o.isPlayer || bots.has(o)) continue; const n = (o.name || '') + ' ' + tagsOf(o); if (GOAL_RX.test(n)) W.goals.push(o); if (HAZ_RX.test(n) && !W.hazards.includes(o)) W.hazards.push(o); if ((o.data.components || []).some(c => c.type === 'Collider' && c.isTrigger)) W.triggers.push(o); if (clickable(rt, o)) W.clicks.push(o); }
     k.worldCache = W; return W;
   }
+  function clickable(rt, o) { for (const c of o.data.components || []) { if (c.type !== 'Script') continue; const sc = (rt.project.scripts || []).find(x => x.id === c.script); if (sc && /^\s*when\s+(am\s+)?(clicked|tapped|click|tap)\b/m.test(sc.code)) return true; } return false; }
   function areaBox(rt) { const k = rt.k3; if (k.chaosBox) return k.chaosBox; const THREE = T(); const box = new THREE.Box3(); for (const o of rt.objects) if (o.node && !o.isPlayer) box.expandByObject(o.node); if (box.isEmpty()) box.set(new THREE.Vector3(-20, 0, -20), new THREE.Vector3(20, 4, 20)); for (const a of ['x', 'z']) { box.min[a] = Math.max(box.min[a], -150); box.max[a] = Math.min(box.max[a], 150); } return (k.chaosBox = box); }
   function edgePoint(rt, p) { const bx = areaBox(rt), side = Math.floor(Math.random() * 4), r = Math.random(); const x = side === 0 ? bx.min.x - 4 : side === 1 ? bx.max.x + 4 : bx.min.x + r * (bx.max.x - bx.min.x), z = side === 2 ? bx.min.z - 4 : side === 3 ? bx.max.z + 4 : bx.min.z + r * (bx.max.z - bx.min.z); return new L.Vec(x, p.y, z); }
   function unvisited(rt, p) { const k = rt.k3, bx = areaBox(rt); k.visited = k.visited || new Set(); let best = null; for (let i = 0; i < 10; i++) { const x = bx.min.x + Math.random() * (bx.max.x - bx.min.x), z = bx.min.z + Math.random() * (bx.max.z - bx.min.z); best = new L.Vec(x, p.y, z); if (!k.visited.has(Math.round(x / 4) + ',' + Math.round(z / 4))) break; } return best; }
@@ -663,27 +665,91 @@ function FizzKit3Module(Fizz) {
     const inp = m.el.querySelector('input'); if (inp) { inp.value = mode === 'win' ? '1234' : 'banana'; inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); }
     if (m.onKey) m.onKey('space'); return true;
   }
-  /** Drive the real player: mode 'win', 'lose', 'explore', or an order {goal, target}. */
+  /* ---------- monkeys look like monkeys */
+  K3.monkeyLook = function (seed) {
+    const R = (n => () => { n = (n * 16807) % 2147483647; return n / 2147483647; })((seed % 2147483646) + 1), pick = a => a[Math.floor(R() * a.length)];
+    const p = Fizz.Maker.random(seed, { species: 'animal', style: 'cartoon' });
+    return Object.assign(p, { skin: pick(['#8b5a2b', '#a0522d', '#6f4e37', '#c68642', '#7b4a24']), ears: 'round', tail: 'long', nose: 'button', mouth: pick(['grin', 'smile', 'open', 'smirk']), hair: 'bald', horns: 'none', wings: 'none', spikes: 'none', tentacles: 0, extraArms: 0, antenna: false, eyeCount: '2', pattern: 'none', top: pick(['tshirt', 'hoodie', 'tank', 'none']), topColor: pick(['#ff4f5a', '#ffd166', '#5cc8ff', '#7ed957', '#b38cff', '#ff8c42']) });
+  };
+  /* ---------- the Test Monkey: it takes the player's place, so the game's rules count what it does */
+  function costumeOn(rt) {
+    const k = rt.k3, pl = rt.player; if (!pl || k.costume) return;
+    const list = Fizz.Maker.objects(K3.monkeyLook(4242), { name: '🐒 Test Monkey', tag: 'TestMonkey' });
+    const made = rt.instantiate(list, rt.posOf(pl), false); const m = made && made[0]; if (!m) return;
+    if (m.body && m.bodyInWorld !== false) { try { rt.world.removeBody(m.body); } catch (e) { /* */ } m.bodyInWorld = false; }
+    for (const x of made) if (x.body && x.bodyInWorld !== false) { try { rt.world.removeBody(x.body); } catch (e) { /* */ } x.bodyInWorld = false; }
+    const hidden = []; pl.node.traverse(n => { if (n.isMesh && n.visible) { n.visible = false; hidden.push(n); } });
+    k.costume = { o: m, hidden };
+    rt.testRun = true;
+  }
+  function costumeOff(rt) {
+    const k = rt.k3, C = k.costume; if (!C) return;
+    for (const n of C.hidden) n.visible = true;
+    if (!C.o.destroyed) rt.destroyObj(C.o);
+    k.costume = null; rt.testRun = false;
+  }
+  function costumeFollow(rt, moving, running) {
+    const C = rt.k3.costume, pl = rt.player; if (!C || C.o.destroyed || !pl) return;
+    const p = rt.posOf(pl), h = pl.ctrl ? pl.ctrl.height / 2 : 1;
+    C.o.node.position.set(p.x, p.y - h, p.z); C.o.node.rotation.set(0, pl.node.rotation.y, 0, 'YXZ');
+    const want = moving ? (running ? 'run' : 'walk') : 'idle'; if (C.anim !== want && K.setAnim) { C.anim = want; try { K.setAnim(rt, C.o, want); } catch (e) { /* */ } }
+  }
+  /** Send the Test Monkey: 'win', 'lose', 'explore', or 'order' with {goal, target}. null stops it. */
   K3.pilot = function (rt, mode, order) {
     const k = rt.k3; if (!k) return;
-    if (!mode) { if (k.pilot) log(rt, '🛑 Autopilot off. You have control again.'); k.pilot = null; rt.autoMove = null; return; }
-    if (!rt.player) { log(rt, '⚠️ There is no player in this scene to drive.'); return; }
+    if (!mode) { if (k.pilot) log(rt, '🛑 The Test Monkey stopped. Your player is back.'); k.pilot = null; rt.autoMove = null; costumeOff(rt); return; }
+    if (!rt.player) { log(rt, '⚠️ There is no player in this scene for the Test Monkey to stand in for.'); return; }
+    if (k.drive) K3.drive(rt, null);
     if (!k.chaosLog) { k.bots = k.bots || []; k.chaosLog = []; k.chaosStats = { actions: 0, jumps: 0, doors: 0, items: 0, stuck: 0, errors: 0, falls: 0, t: 0 }; k.visited = new Set(); areaBox(rt); }
     if (!k.chaosPanel) chaosPanel(rt);
-    k.pilot = { mode, order: order || null, target: null, goal: null, st: {}, tried: new Map(), t: 0, still: 0, last: null, startT: rt.time, uiT: 0, stuckN: 0 };
-    log(rt, { win: '🏁 Autopilot: trying to BEAT the game…', lose: '💀 Autopilot: trying to LOSE…', explore: '🧭 Autopilot: exploring…', order: '🫡 On it!' }[mode] || '🧭 Autopilot on');
-    if (!rt._pilotWrapped) { rt._pilotWrapped = true; const orig = rt.endGame.bind(rt); rt.endGame = function (won, text) { const P = rt.k3 && rt.k3.pilot; if (P && !P.reported) { P.reported = true; const secs = Math.round(rt.time - P.startT); log(rt, `${won ? '🏆 Autopilot WON' : '☠️ Autopilot LOST'} after ${secs} s${text ? ': "' + text + '"' : ''}${P.mode === 'lose' && !won ? ' ✔ losing works' : ''}${P.mode === 'win' && won ? ' ✔ the game can be beaten' : ''}`); rt.autoMove = null; } return orig(won, text); }; }
+    const fresh = !k.pilot;
+    costumeOn(rt);
+    k.pilot = { mode, order: order || null, target: null, goal: null, st: {}, tried: new Map(), t: 0, still: 0, last: null, startT: fresh || !k.pilot ? rt.time : k.pilot.startT, uiT: 0, stuckN: 0, flee: 0, jumps: 0, dodges: 0 };
+    if (fresh) log(rt, '🐒 The Test Monkey takes your player\'s place (the game only counts the player), so nothing it does is saved: no scores, no best times.');
+    log(rt, { win: '🏁 Test Monkey: trying to BEAT the game…', lose: '💀 Test Monkey: trying to LOSE…', explore: '🧭 Test Monkey: exploring…', order: '🫡 Test Monkey: on it!' }[mode] || '🐒 Test Monkey on');
+    if (!rt._pilotWrapped) { rt._pilotWrapped = true; const orig = rt.endGame.bind(rt); rt.endGame = function (won, text) { const P = rt.k3 && rt.k3.pilot; if (P && !P.reported) { P.reported = true; const secs = Math.round(rt.time - P.startT); log(rt, `${won ? '🏆 Test Monkey WON' : '☠️ Test Monkey LOST'} after ${secs} s${text ? ': "' + text + '"' : ''}${P.mode === 'lose' && !won ? ' ✔ losing works' : ''}${P.mode === 'win' && won ? ' ✔ the game can be beaten' : ''} · dodged ${P.dodges} dangers, ${P.jumps} jumps`); rt.autoMove = null; text = '🐒 Test Monkey: ' + (text || (won ? 'won!' : 'lost')); } return orig(won, text); }; }
   };
+  /* ---------- drive a monkey yourself */
+  K3.drive = function (rt, bot) {
+    const k = rt.k3; if (!k) return;
+    if (!bot) { if (k.drive) log(rt, `🎮 You let go of Monkey ${k.drive.id}.`); k.drive = null; k.follow = null; return; }
+    if (k.pilot) K3.pilot(rt, null);
+    k.drive = bot; k.follow = bot; bot.order = null; bot.target = null;
+    log(rt, `🎮 You're driving Monkey ${bot.id}: WASD to move, Space to jump, Shift to run, E to use things. Press 🎮 again to stop.`);
+    if (!rt._driveWrapped) { rt._driveWrapped = true; const ib = rt.inputBlocked; rt.inputBlocked = () => !!(rt.k3 && rt.k3.drive) || (ib ? ib() : false); }
+  };
+  function groundBelow(rt, x, y, z, depth, skip) {
+    const C = rt.CANNON, res = new C.RaycastResult();
+    rt.world.raycastClosest(new C.Vec3(x, y, z), new C.Vec3(x, y - depth, z), { collisionFilterMask: ~2, skipBackfaces: true }, res);
+    if (!res.hasHit || (skip && res.body === skip)) return null;
+    const rto = res.body.rto; if (rto && HAZ_RX.test((rto.name || '') + ' ' + tagsOf(rto))) return { y: res.hitPointWorld.y, hazard: true, o: rto };
+    return { y: res.hitPointWorld.y, hazard: false, o: rto };
+  }
+  function updateDrive(rt, dt) {
+    const k = rt.k3, b = k.drive; if (!b) return; if (b.o.destroyed) { K3.drive(rt, null); return; }
+    const o = b.o, keys = rt.keys; let ix = 0, iz = 0;
+    if (keys.has('w') || keys.has('up')) iz += 1; if (keys.has('s') || keys.has('down')) iz -= 1; if (keys.has('d') || keys.has('right')) ix += 1; if (keys.has('a') || keys.has('left')) ix -= 1;
+    const yaw = o.node.rotation.y; const THREE = T(); const f = new THREE.Vector3(); rt.camera.getWorldDirection(f); f.y = 0; if (f.lengthSq() < 1e-6) f.set(0, 0, -1); f.normalize();
+    let mx = f.x * iz - f.z * ix, mz = f.z * iz + f.x * ix; const ml = Math.hypot(mx, mz); if (ml > 1) { mx /= ml; mz /= ml; }
+    const sp = keys.has('shift') ? 7 : 4;
+    K.agentVel(rt, o, mx * sp, mz * sp, dt, 12);
+    const p = rt.posOf(o);
+    if (rt.pressedNow.has('space') && o.body && Math.abs(o.body.velocity.y) < 1.5 && groundBelow(rt, p.x, new (T().Box3)().setFromObject(o.node).min.y + 0.15, p.z, 0.5, o.body)) { o.body.velocity.y = 7.5; k.chaosStats.jumps++; }
+    if (rt.pressedNow.has('e')) { const W = world(rt); let best = null, bd = 2.6; for (const e of W.inter.concat(W.doors, W.items)) { const q = rt.posOf(e.o); const d = Math.hypot(q.x - p.x, q.z - p.z); if (d < bd) { bd = d; best = e.o; } } if (best) { try { useObj(rt, best); log(rt, `👆 You (as Monkey ${b.id}) used "${best.name}"`); } catch (e) { log(rt, `❌ "${best.name}" broke: ${e.message}`); } } }
+    if (K.setAnim) { const want = ml > 0.05 ? (sp > 5 ? 'run' : 'walk') : 'idle'; if (b.anim !== want) { b.anim = want; try { K.setAnim(rt, o, want); } catch (e) { /* */ } } }
+    void yaw;
+  }
   function pilotPick(rt, P, p) {
     const W = world(rt), now = rt.time, fresh = o => !P.tried.has(o) || now - P.tried.get(o) > 25;
     const nearest = (list, f) => { let best = null, bd = Infinity; for (const it of list) { const o = it.o || it; if (!fresh(o) || (f && !f(o))) continue; const q = rt.posOf(o); const d = Math.hypot(q.x - p.x, q.z - p.z) + Math.abs(q.y - p.y) * 2; if (d < bd) { bd = d; best = o; } } return best; };
-    if (P.mode === 'order') { const O = P.order; return O ? { o: O.target === 'player' ? null : O.target, goal: O.goal } : null; }
+    if (P.mode === 'order') { const O = P.order; return O ? { o: O.target, goal: O.goal } : null; }
     if (P.mode === 'lose') { const h = nearest(W.hazards); if (h) return { o: h, goal: 'hazard' }; return { o: edgePoint(rt, p), goal: 'edge' }; }
     if (P.mode === 'explore') return { o: unvisited(rt, p), goal: 'walk' };
     let o;
     if ((o = nearest(W.items))) return { o, goal: 'item' };
     if ((o = nearest(W.doors, d => { const e = K.entry(d, 'Door'); return !e || !e.st || !e.st.open; }))) return { o, goal: 'door' };
     if ((o = nearest(W.inter))) return { o, goal: 'use' };
+    if ((o = nearest(W.clicks))) return { o, goal: 'tap' };
     if ((o = nearest(W.goals))) return { o, goal: 'goal' };
     if ((o = nearest(W.triggers))) return { o, goal: 'trigger' };
     return { o: unvisited(rt, p), goal: 'walk' };
@@ -691,50 +757,72 @@ function FizzKit3Module(Fizz) {
   function updatePilot(rt, dt) {
     const k = rt.k3, P = k.pilot; if (!P) return;
     const pl = rt.player; if (!pl || pl.destroyed || rt.ended) { rt.autoMove = null; return; }
-    const c = pl.ctrl; const p = rt.posOf(pl);
+    const c = pl.ctrl; const p = rt.posOf(pl); const feet = p.y - (c ? c.height / 2 : 1);
+    costumeFollow(rt, !!(rt.autoMove && (rt.autoMove.x || rt.autoMove.z)), !!(rt.autoMove && rt.autoMove.run));
     if (rt.inputBlocked && rt.inputBlocked()) { rt.autoMove = null; P.uiT -= dt; if (P.uiT <= 0) { P.uiT = 0.8; if (rt.kit.modal > 0) pressUI(rt, P.mode); } return; }
     P.t -= dt;
-    if (P.order && P.order.goal === 'jump') { rt.autoMove = { x: 0, z: 0, jump: true }; log(rt, '🦘 Jumped!'); P.order = null; K3.pilot(rt, null); return; }
+    if (P.order && P.order.goal === 'jump') { rt.autoMove = { x: 0, z: 0, jump: true }; log(rt, '🦘 Test Monkey jumped!'); K3.pilot(rt, null); return; }
     if (!P.target || (L.isObj(P.target) && !visibleObj(P.target)) || P.t <= 0) {
-      if (P.target && L.isObj(P.target) && P.t <= 0) { P.tried.set(P.target, rt.time); log(rt, `🤷 Autopilot couldn't reach "${P.target.name}", trying something else`); }
-      const pk = pilotPick(rt, P, p); if (!pk) { K3.pilot(rt, null); return; }
-      P.target = pk.o || (P.order && P.order.target === 'player' ? null : pk.o); P.goal = pk.goal; P.t = P.goal === 'walk' || P.goal === 'edge' ? 10 : 25; P.st = {};
-      if (P.order && P.order.target === 'player') { P.target = null; }
-      if (P.target && L.isObj(P.target)) log(rt, `🧭 Autopilot → ${P.goal === 'item' ? 'grab' : P.goal === 'door' ? 'open' : P.goal === 'use' ? 'use' : P.goal === 'hazard' ? 'run into' : 'go to'} "${P.target.name}"`);
+      if (P.target && L.isObj(P.target) && P.t <= 0) { P.tried.set(P.target, rt.time); log(rt, `🤷 Couldn't reach "${P.target.name}", trying something else`); }
+      const pk = pilotPick(rt, P, p); if (!pk || !pk.o) { log(rt, '✅ Done!'); K3.pilot(rt, null); return; }
+      P.target = pk.o; P.goal = pk.goal; P.t = P.goal === 'walk' || P.goal === 'edge' ? 10 : 25; P.st = {};
+      if (L.isObj(P.target)) log(rt, `🧭 Test Monkey → ${{ item: 'grab', door: 'open', use: 'use', tap: 'tap', hazard: 'run into' }[P.goal] || 'go to'} "${P.target.name}"`);
     }
-    const tgt = P.target; if (!tgt) { rt.autoMove = null; return; }
-    const tp = L.isObj(tgt) ? rt.posOf(tgt) : tgt;
-    const stopAt = P.goal === 'hazard' || P.goal === 'edge' || P.goal === 'trigger' || P.goal === 'goal' ? 0.15 : Math.max(1.4, sizeOf(tgt) / 2 + 0.9);
+    const tgt = P.target; const tp = L.isObj(tgt) ? rt.posOf(tgt) : tgt;
+    const touchGoal = P.goal === 'hazard' || P.goal === 'edge' || P.goal === 'trigger' || P.goal === 'goal';
+    const stopAt = touchGoal ? 0.15 : Math.max(1.4, sizeOf(tgt) / 2 + 0.9);
     const dist = Math.hypot(tp.x - p.x, tp.z - p.z);
-    if (k.pilotEl) k.pilotEl.textContent = `🧭 ${P.mode === 'win' ? 'Beating the game' : P.mode === 'lose' ? 'Trying to lose' : P.mode === 'explore' ? 'Exploring' : 'Following orders'} · ${L.isObj(tgt) ? P.goal + ' "' + tgt.name + '"' : P.goal} · ${dist.toFixed(1)} m · ${Math.round(rt.time - P.startT)} s`;
     if (dist < stopAt && Math.abs(tp.y - p.y) < 2.5) {
       rt.autoMove = { x: 0, z: 0 };
       if (L.isObj(tgt)) {
         P.tried.set(tgt, rt.time);
-        if (P.goal === 'item' || P.goal === 'door' || P.goal === 'use') { try { const r = useObj(rt, tgt); if (r) { log(rt, `👆 Autopilot used "${tgt.name}"`); if (P.goal === 'door') k.chaosStats.doors++; if (P.goal === 'item') k.chaosStats.items++; } } catch (e) { k.chaosStats.errors++; log(rt, `❌ "${tgt.name}" broke when used: ${e.message}`); } }
-        if (P.goal === 'goal') log(rt, `🏁 Autopilot reached "${tgt.name}"`);
+        if (P.goal === 'item' || P.goal === 'door' || P.goal === 'use') { try { const r = useObj(rt, tgt); if (r) { log(rt, `👆 Test Monkey used "${tgt.name}"`); if (P.goal === 'door') k.chaosStats.doors++; if (P.goal === 'item') k.chaosStats.items++; } } catch (e) { k.chaosStats.errors++; log(rt, `❌ "${tgt.name}" broke when used: ${e.message}`); } }
+        if (P.goal === 'tap') { try { rt.fireObj(tgt, 'clicked', { other: null }); log(rt, `👆 Test Monkey tapped "${tgt.name}"`); } catch (e) { log(rt, `❌ "${tgt.name}" broke when tapped: ${e.message}`); } }
+        if (P.goal === 'goal') log(rt, `🏁 Test Monkey reached "${tgt.name}"`);
       }
       P.target = null;
       if (P.mode === 'order') { log(rt, '✅ Done!'); K3.pilot(rt, null); }
       return;
     }
-    // follow a path around walls
+    // path around walls
     P.st.pathT = (P.st.pathT || 0) - dt;
     if (!P.st.path || P.st.pathT <= 0) { try { P.st.path = K.nav(rt).find(p, tp); } catch (e) { P.st.path = null; } P.st.pathT = 0.5; }
     let wp = tp; if (P.st.path && P.st.path.length) { while (P.st.path.length > 1 && Math.hypot(P.st.path[0].x - p.x, P.st.path[0].z - p.z) < 0.6) P.st.path.shift(); wp = P.st.path[0]; }
-    let dx = wp.x - p.x, dz = wp.z - p.z; const d = Math.hypot(dx, dz) || 1; dx /= d; dz /= d;
-    let jump = false;
+    let dx = wp.x - p.x, dz = wp.z - p.z; let d = Math.hypot(dx, dz) || 1; dx /= d; dz /= d;
+    let jump = false, run = dist > 9, speed = 1;
+    // avoid danger: hazards push it away, enemies and chasers make it run
+    if (P.mode !== 'lose') {
+      const W = world(rt); let ax = 0, az = 0, threat = null;
+      for (const h of W.hazards) { if (h === tgt) continue; const q = rt.posOf(h); const hx = p.x - q.x, hz = p.z - q.z; const hd = Math.hypot(hx, hz) - sizeOf(h) / 2; const R = W.chasers.includes(h) ? 7 : 3.2; if (hd < R && Math.abs(q.y - p.y) < 3) { const wgt = (R - Math.max(0, hd)) / R * (W.chasers.includes(h) ? 3 : 2); ax += hx / (Math.hypot(hx, hz) || 1) * wgt; az += hz / (Math.hypot(hx, hz) || 1) * wgt; if (W.chasers.includes(h) && hd < 6) threat = h; } }
+      for (const b of k.bots) { if (b.role !== 'breaker' || b.o.destroyed) continue; const q = rt.posOf(b.o); const hx = p.x - q.x, hz = p.z - q.z, hd = Math.hypot(hx, hz); if (hd < 2.2) { ax += hx / (hd || 1) * 1.2; az += hz / (hd || 1) * 1.2; } }
+      if (ax || az) { dx += ax; dz += az; d = Math.hypot(dx, dz) || 1; dx /= d; dz /= d; if (!P.avoiding) { P.avoiding = true; P.dodges++; } } else P.avoiding = false;
+      if (threat) { run = true; if (!P.fleeLog || rt.time - P.fleeLog > 4) { P.fleeLog = rt.time; log(rt, `🏃 Test Monkey is running away from "${threat.name}"`); } }
+    }
+    // look ahead: gaps and hazards on the floor mean jump; edges mean slow down
+    if (c && c.grounded) {
+      const ahead = (m) => groundBelow(rt, p.x + dx * m, feet + 0.6, p.z + dz * m, 4, pl.body);
+      const g1 = ahead(0.9), g2 = ahead(2.2), g3 = ahead(3.5);
+      const drop = g => !g || g.y < feet - 1.6;
+      if (P.mode !== 'lose') {
+        if ((drop(g1) || (g1 && g1.hazard)) && ((g2 && !g2.hazard && !drop(g2)) || (g3 && !g3.hazard && !drop(g3)))) { jump = true; run = true; }
+        else if (drop(g1) && !(tp.y < feet - 1)) { speed = 0.35; if (!P.edgeLog || rt.time - P.edgeLog > 5) { P.edgeLog = rt.time; log(rt, '🧗 Test Monkey is being careful near an edge'); } }
+        else if (g1 && g1.hazard) jump = true;
+      }
+    }
     if (P.last) { const moved = Math.hypot(p.x - P.last.x, p.z - P.last.z); P.still = moved < 0.6 * dt ? P.still + dt : Math.max(0, P.still - dt); if (P.still > 0.5) { jump = true; P.still = 0; P.stuckN++; if (P.stuckN > 6) { P.t = 0; P.stuckN = 0; } } }
-    if (tp.y - p.y > 1.2 && dist < 4) jump = true;
+    if (tp.y - feet > 1 && dist < 4) jump = true;
+    if (dist < 3 && !touchGoal) run = false;
+    if (jump && c && c.grounded) P.jumps++;
     P.last = { x: p.x, z: p.z };
-    rt.autoMove = { x: dx, z: dz, jump };
+    rt.autoMove = { x: dx * speed, z: dz * speed, jump, run };
     if (c && (c.view === 'first' || c.view === 'third')) { const want = Math.atan2(-dx, -dz); let dd = want - c.yaw; while (dd > Math.PI) dd -= Math.PI * 2; while (dd < -Math.PI) dd += Math.PI * 2; c.yaw += dd * Math.min(1, dt * 4); }
+    if (k.pilotEl) k.pilotEl.textContent = `🐒 ${{ win: 'Beating the game', lose: 'Trying to lose', explore: 'Exploring', order: 'Following orders' }[P.mode]} · ${L.isObj(tgt) ? P.goal + ' "' + tgt.name + '"' : P.goal} · ${dist.toFixed(1)} m${run ? ' · 🏃' : ''}${speed < 1 ? ' · careful' : ''} · ${Math.round(rt.time - P.startT)} s`;
   }
-  /** Typed orders: "go to Door", "pick up Key", "use Lever", "jump", "follow me", "beat the game", "stop"… */
+  /** Typed orders for the monkeys: "go to Door", "pick up Key", "use Lever", "jump", "follow me", "beat the game", "stop"… */
   K3.order = function (rt, text, who) {
-    const k = rt.k3; let t = String(text || '').trim().replace(/[.!?]+$/, ''); who = who || 'player';
-    const mb = t.match(/^(?:bot\s*(\d+)|all bots|bots|everyone|me|player)\s*[,:]?\s+(.+)$/i);
-    if (mb) { who = mb[1] ? 'bot ' + mb[1] : /^(me|player)/i.test(t) ? 'player' : 'all'; t = mb[2]; }
+    const k = rt.k3; let t = String(text || '').trim().replace(/[.!?]+$/, ''); who = !who || who === 'player' || who === 'me' ? 'test' : who;
+    const mb = t.match(/^(?:(?:bot|monkey)\s*(\d+)|all (?:bots|monkeys)|bots|monkeys|everyone|test monkey|tester)\s*[,:]?\s+(.+)$/i);
+    if (mb) { who = mb[1] ? 'bot ' + mb[1] : /^test/i.test(t) ? 'test' : 'all'; t = mb[2]; }
     const lc = t.toLowerCase();
     let goal = null, name = null;
     if (/^(stop|halt|freeze|cancel|stay)\b/.test(lc)) goal = 'stop';
@@ -743,16 +831,17 @@ function FizzKit3Module(Fizz) {
     else if (/^(explore|wander|look around)/.test(lc)) goal = 'explore';
     else if (/^(follow me|come here|come to me|follow)/.test(lc)) goal = 'follow';
     else if (/^jump/.test(lc)) goal = 'jump';
-    else { const m = lc.match(/^(go to|walk to|run to|move to|goto|touch|find|visit|pick up|grab|get|collect|take|use|press|open|click|interact with|talk to|pull|flip|hit|attack|break|run into)\s+(.+)$/); if (m) { name = t.slice(m[1].length).trim(); goal = /^(pick up|grab|get|collect|take)$/.test(m[1]) ? 'item' : /^(use|press|open|click|interact with|talk to|pull|flip)$/.test(m[1]) ? 'use' : /^(hit|attack|break|run into)$/.test(m[1]) ? 'hazard' : 'goto'; } }
-    if (!goal) return '🤔 I don\'t understand. Try: go to Door, pick up Key, use Lever, jump, follow me, explore, beat the game, try to lose, stop.';
-    const bots = who === 'all' ? k.bots.filter(b => !b.o.destroyed) : /^bot /.test(who) ? k.bots.filter(b => b.id === +who.split(' ')[1] && !b.o.destroyed) : [];
-    if (who !== 'player' && !bots.length) return '⚠️ There are no bots like that. Start some bots first, or send the order to "Me".';
+    else { const m = lc.match(/^(go to|walk to|run to|move to|goto|touch|find|visit|pick up|grab|get|collect|take|use|press|open|click|tap|interact with|talk to|pull|flip|hit|attack|break|run into)\s+(.+)$/); if (m) { name = t.slice(m[1].length).trim(); goal = /^(pick up|grab|get|collect|take)$/.test(m[1]) ? 'item' : /^(use|press|open|interact with|talk to|pull|flip)$/.test(m[1]) ? 'use' : /^(click|tap)$/.test(m[1]) ? 'tap' : /^(hit|attack|break|run into)$/.test(m[1]) ? 'hazard' : 'goto'; } }
+    if (!goal) return '🤔 I don\'t understand. Try: go to Door, pick up Key, use Lever, tap Button, jump, follow me, explore, beat the game, try to lose, stop.';
+    if (who === 'drive') return k.drive ? '🎮 You are driving that monkey yourself! Pick another one, or stop driving first.' : '🎮 You are not driving a monkey. Press 🎮 Drive a monkey.';
+    const bots = who === 'all' ? k.bots.filter(b => !b.o.destroyed && b !== k.drive) : /^bot /.test(who) ? k.bots.filter(b => b.id === +who.split(' ')[1] && !b.o.destroyed) : [];
+    if (who !== 'test' && !bots.length) return '⚠️ There are no monkeys like that. Let some loose first, or send the order to the Test Monkey.';
     let target = null;
-    if (name) { const from = who === 'player' ? (rt.player ? rt.posOf(rt.player) : null) : rt.posOf(bots[0].o); target = findNamed(rt, name, from); if (!target) return `🔍 I can't find anything called "${name}".`; }
-    if (who === 'player') {
+    if (name) { const from = who === 'test' ? (rt.player ? rt.posOf(rt.player) : null) : rt.posOf(bots[0].o); target = findNamed(rt, name, from); if (!target) return `🔍 I can't find anything called "${name}".`; }
+    if (who === 'test') {
       if (goal === 'stop') { K3.pilot(rt, null); return null; }
       if (goal === 'win' || goal === 'lose' || goal === 'explore') { K3.pilot(rt, goal); return null; }
-      if (goal === 'follow') return '🙂 You ARE the player! Send "follow me" to the bots instead.';
+      if (goal === 'follow') return '🙂 The Test Monkey is standing in for your player. Send "follow me" to the other monkeys instead.';
       K3.pilot(rt, 'order', { goal: goal === 'goto' ? 'goal' : goal, target }); return null;
     }
     for (const b of bots) {
@@ -761,18 +850,18 @@ function FizzKit3Module(Fizz) {
       if (goal === 'win') { b.role = 'finisher'; b.order = null; b.target = null; continue; }
       if (goal === 'lose') { b.role = 'breaker'; b.order = null; b.target = null; continue; }
       if (goal === 'explore') { b.role = 'explorer'; b.order = null; b.target = null; continue; }
-      b.order = { goal: goal === 'follow' ? 'follow' : goal === 'goto' ? 'goto' : goal === 'hazard' ? 'hazard' : goal === 'item' ? 'item' : 'use', target: goal === 'follow' ? 'player' : target }; b.target = null; b.t = 0;
+      b.order = { goal: goal === 'follow' ? 'follow' : goal === 'goto' ? 'goto' : goal === 'hazard' ? 'hazard' : goal === 'item' ? 'item' : goal === 'tap' ? 'tap' : 'use', target: goal === 'follow' ? 'player' : target }; b.target = null; b.t = 0;
     }
-    return `🫡 ${bots.length === 1 ? 'Bot ' + bots[0].id : bots.length + ' bots'}: ${goal === 'stop' ? 'stopping' : goal}${target ? ' "' + target.name + '"' : ''}`;
+    return `🫡 ${bots.length === 1 ? 'Monkey ' + bots[0].id : bots.length + ' monkeys'}: ${goal === 'stop' ? 'stopping' : goal}${target ? ' "' + target.name + '"' : ''}`;
   };
   function updateBots(rt, dt) {
-    const k = rt.k3; updatePilot(rt, dt); if (!k.chaosStats) return;
+    const k = rt.k3; updatePilot(rt, dt); updateDrive(rt, dt); if (!k.chaosStats) return;
     const THREE = T(), s = k.chaosStats; s.t += dt;
     const W = world(rt), doors = W.doors, items = W.items, inter = W.inter;
     for (const b of k.bots) {
-      const o = b.o; if (o.destroyed) continue;
+      const o = b.o; if (o.destroyed || b === k.drive) continue;
       const p = rt.posOf(o); b.t -= dt;
-      if (p.y < -30) { s.falls++; log(rt, `🕳️ Bot ${b.id} fell out of the world at (${Math.round(p.x)}, ${Math.round(p.z)})`); rt.setWorldPos(o, new L.Vec(k.chaosBox.getCenter(new THREE.Vector3()).x, k.chaosBox.max.y + 3, k.chaosBox.getCenter(new THREE.Vector3()).z)); continue; }
+      if (p.y < -30) { s.falls++; log(rt, `🕳️ Monkey ${b.id} fell out of the world at (${Math.round(p.x)}, ${Math.round(p.z)})`); rt.setWorldPos(o, new L.Vec(k.chaosBox.getCenter(new THREE.Vector3()).x, k.chaosBox.max.y + 3, k.chaosBox.getCenter(new THREE.Vector3()).z)); continue; }
       k.visited.add(Math.round(p.x / 4) + ',' + Math.round(p.z / 4));
       if (b.t <= 0 && (!b.target || !b.order || b.goal !== 'follow')) {
         b.t = 2 + Math.random() * 4; s.actions++;
@@ -781,7 +870,7 @@ function FizzKit3Module(Fizz) {
         if (b.order) { b.target = b.order.target === 'player' ? rt.player : b.order.target; b.goal = b.order.goal; b.t = 30; }
         else if (b.role === 'finisher') { if (items.length && roll < 0.6) { b.target = near(items); b.goal = 'item'; } else if (doors.length && roll < 0.8) { b.target = near(doors); b.goal = 'door'; } else if (W.goals.length) { b.target = near(W.goals); b.goal = 'goal'; } }
         else if (b.role === 'breaker') { if (W.hazards.length && roll < 0.45) { b.target = pick(W.hazards); b.goal = 'hazard'; } else if (rt.dynamics && rt.dynamics.length && roll < 0.75) { const d = pick(rt.dynamics); if (d && !d.isPlayer && !k.bots.some(x => x.o === d)) { b.target = d; b.goal = 'shove'; } } else { b.target = edgePoint(rt, p); b.goal = 'edge'; } }
-        else if (b.role === 'presser') { const all = inter.concat(doors, W.triggers.map(o2 => ({ o: o2 }))); if (all.length && roll < 0.85) { const e = pick(all); b.target = e.o; b.goal = e.c && e.c.type === 'Door' ? 'door' : e.c ? 'use' : 'trigger'; } }
+        else if (b.role === 'presser') { const all = inter.concat(doors, W.triggers.map(o2 => ({ o: o2 })), W.clicks.map(o2 => ({ o: o2, tap: true }))); if (all.length && roll < 0.85) { const e = pick(all); b.target = e.o; b.goal = e.tap ? 'tap' : e.c && e.c.type === 'Door' ? 'door' : e.c ? 'use' : 'trigger'; } }
         if (!b.target) { b.target = unvisited(rt, p); b.goal = 'walk'; }
       }
       const tgt = b.target && b.target.destroyed ? null : b.target;
@@ -794,17 +883,18 @@ function FizzKit3Module(Fizz) {
         b.done = true; b.t = Math.min(b.t, 0.8 + Math.random());
         const hands = !(k.pilot && k.pilot.mode !== 'lose');
         try {
-          if (!hands && /^(door|item|use)$/.test(b.goal)) { if (b.lastChk !== tgt) log(rt, `👀 Bot ${b.id} checked "${tgt.name}" (hands off while the autopilot tests)`); b.lastChk = tgt; throw 0; }
-          if (b.goal === 'door') { const d = K.entry(tgt, 'Door'); if (d && d.spec.interact) { d.spec.interact(rt, d.o, d.c, d.st); s.doors++; log(rt, `🚪 Bot ${b.id} used "${tgt.name}"`); } }
-          else if (b.goal === 'item') { s.items++; log(rt, `🎒 Bot ${b.id} reached item "${tgt.name}"`); }
-          else if (b.goal === 'goal') { log(rt, `🏁 Bot ${b.id} reached "${tgt.name}"`); }
-          else if (b.goal === 'follow' || b.goal === 'goto') { if (b.goal === 'goto') { log(rt, `✅ Bot ${b.id} got to "${tgt.name || 'the spot'}"`); b.order = null; } }
-          else if (b.goal === 'use') { const it = tgt.kitEntries && tgt.kitEntries.find(e => e.spec.interact); if (it && it.c.type !== 'Elevator' && it.c.type !== 'Vehicle' && it.c.type !== 'Seat' && it.c.type !== 'ChessBoard' && it.c.type !== 'HidingSpot') { it.spec.interact(rt, it.o, it.c, it.st); log(rt, `👆 Bot ${b.id} pressed E on "${tgt.name}"`); } }
-        } catch (e) { if (e !== 0) { s.errors++; log(rt, `❌ Bot ${b.id} broke "${tgt.name}": ${e.message}`); } }
+          if (!hands && /^(door|item|use)$/.test(b.goal)) { if (b.lastChk !== tgt) log(rt, `👀 Monkey ${b.id} checked "${tgt.name}" (hands off while the Test Monkey plays)`); b.lastChk = tgt; throw 0; }
+          if (b.goal === 'door') { const d = K.entry(tgt, 'Door'); if (d && d.spec.interact) { d.spec.interact(rt, d.o, d.c, d.st); s.doors++; log(rt, `🚪 Monkey ${b.id} used "${tgt.name}"`); } }
+          else if (b.goal === 'item') { s.items++; log(rt, `🎒 Monkey ${b.id} reached item "${tgt.name}"`); }
+          else if (b.goal === 'tap') { rt.fireObj(tgt, 'clicked', { other: null }); log(rt, `👆 Monkey ${b.id} tapped "${tgt.name}"`); }
+          else if (b.goal === 'goal') { log(rt, `🏁 Monkey ${b.id} reached "${tgt.name}"`); }
+          else if (b.goal === 'follow' || b.goal === 'goto') { if (b.goal === 'goto') { log(rt, `✅ Monkey ${b.id} got to "${tgt.name || 'the spot'}"`); b.order = null; } }
+          else if (b.goal === 'use') { const it = tgt.kitEntries && tgt.kitEntries.find(e => e.spec.interact); if (it && it.c.type !== 'Elevator' && it.c.type !== 'Vehicle' && it.c.type !== 'Seat' && it.c.type !== 'ChessBoard' && it.c.type !== 'HidingSpot') { it.spec.interact(rt, it.o, it.c, it.st); log(rt, `👆 Monkey ${b.id} pressed E on "${tgt.name}"`); } }
+        } catch (e) { if (e !== 0) { s.errors++; log(rt, `❌ Monkey ${b.id} broke "${tgt.name}": ${e.message}`); } }
         if (b.order && b.goal !== 'follow') b.order = null;
         if (b.goal !== 'follow') b.target = null;
       }
-      if (b.last) { const moved = Math.hypot(p.x - b.last.x, p.z - b.last.z); b.still = moved < 0.01 && !arrived ? b.still + dt : 0; if (b.still > 6) { s.stuck++; log(rt, `🧱 Bot ${b.id} got stuck near (${Math.round(p.x)}, ${Math.round(p.z)}), maybe a wall with no way around`); b.still = 0; b.target = null; } }
+      if (b.last) { const moved = Math.hypot(p.x - b.last.x, p.z - b.last.z); b.still = moved < 0.01 && !arrived ? b.still + dt : 0; if (b.still > 6) { s.stuck++; log(rt, `🧱 Monkey ${b.id} got stuck near (${Math.round(p.x)}, ${Math.round(p.z)}), maybe a wall with no way around`); b.still = 0; b.target = null; } }
       b.last = { x: p.x, z: p.z };
     }
     k.drawT = (k.drawT || 0) + dt; if (k.drawT < 0.1 || !k.chaosCv) return; k.drawT = 0;
