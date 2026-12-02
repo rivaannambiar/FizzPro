@@ -1025,6 +1025,7 @@ const FIELDS = {
   MeshRenderer: [
     { k: 'shape', label: 'Shape', type: 'select', options: () => Fizz.Build.shapes.map(s => [s, s === 'torus' ? 'ring' : s === 'model' ? 'imported model' : s]), visual: true },
     { k: 'model', label: 'Model', type: 'asset', asset: 'model', when: c => c.shape === 'model', visual: true },
+    { k: 'front', label: 'Front faces', type: 'select', options: () => [['', 'Forward (normal)'], ['back', 'Backward'], ['left', 'Left'], ['right', 'Right']], when: c => c.shape === 'model' || c.shape === 'custom', hint: 'If it walks sideways or backwards, change this until its face leads the way', visual: true },
     { k: 'animation', label: 'Animation', type: 'anim', when: c => c.shape === 'model' && c.model, visual: true },
     { k: 'color', label: 'Color', type: 'color', visual: true },
     { k: 'style', label: 'Style', type: 'select', options: () => [['standard', 'Matte'], ['toon', 'Cartoon'], ['shiny', 'Shiny'], ['metal', 'Metal'], ['glow', 'Glowing'], ['glass', 'Glass'], ['unlit', 'Flat (no shading)']], visual: true },
