@@ -820,8 +820,8 @@ function FizzKit2Module(Fizz) {
   K.def('Vehicle', {
     label: 'Vehicle (drivable)', cat: 'Vehicles', icon: 'move', color: 'var(--orange)',
     desc: 'Press E to get in. W/S to drive, A/D to steer, Space to brake, H for the horn, E to get out. Wheels (children named "Wheel…") spin by themselves.',
-    defaults: { maxSpeed: 16, accel: 9, turn: 2, brake: 22, camDistance: 7, camHeight: 2.6, exitSide: 'left', horn: 'beep', prompt: 'Drive', showSpeed: true },
-    fields: [{ k: 'maxSpeed', label: 'Top speed', type: 'number', step: 1, min: 1 }, { k: 'accel', label: 'Acceleration', type: 'number', step: 1, min: 0.5 }, { k: 'turn', label: 'Steering', type: 'number', step: 0.1, min: 0.1 }, { k: 'brake', label: 'Brakes', type: 'number', step: 1, min: 1 }, { k: 'camDistance', label: 'Cam distance', type: 'number', step: 0.5, min: 2 }, { k: 'camHeight', label: 'Cam height', type: 'number', step: 0.1 }, { k: 'exitSide', label: 'Get out on', type: 'select', options: () => [['left', 'Left side'], ['right', 'Right side']] }, { k: 'horn', label: 'Horn', type: 'sound' }, { k: 'showSpeed', label: 'Speedometer', type: 'bool', text: 'Show the speed' }, { k: 'prompt', label: 'Prompt', type: 'text' }],
+    defaults: { maxSpeed: 16, accel: 9, turn: 2, brake: 22, camDistance: 7, camHeight: 2.6, exitSide: 'left', horn: 'beep', prompt: 'Drive', showSpeed: true, suspension: true },
+    fields: [{ k: 'suspension', label: 'Wheels', type: 'bool', text: 'Suspension: tilts on slopes and bumps' }, { k: 'maxSpeed', label: 'Top speed', type: 'number', step: 1, min: 1 }, { k: 'accel', label: 'Acceleration', type: 'number', step: 1, min: 0.5 }, { k: 'turn', label: 'Steering', type: 'number', step: 0.1, min: 0.1 }, { k: 'brake', label: 'Brakes', type: 'number', step: 1, min: 1 }, { k: 'camDistance', label: 'Cam distance', type: 'number', step: 0.5, min: 2 }, { k: 'camHeight', label: 'Cam height', type: 'number', step: 0.1 }, { k: 'exitSide', label: 'Get out on', type: 'select', options: () => [['left', 'Left side'], ['right', 'Right side']] }, { k: 'horn', label: 'Horn', type: 'sound' }, { k: 'showSpeed', label: 'Speedometer', type: 'bool', text: 'Show the speed' }, { k: 'prompt', label: 'Prompt', type: 'text' }],
     init(rt, o, c, st) {
       const THREE = T();
       st.speed = 0; st.steer = 0;
@@ -872,6 +872,20 @@ function FizzKit2Module(Fizz) {
       const gh = rayNotSelf(rt, gfrom, gto, o);
       if (gh) { const gy = gh.point.y + st.bottom; p.y += (gy - p.y) * Math.min(1, dt * 14); if (p.y < gy - 0.05) p.y = gy - 0.05; }
       else p.y -= 9 * dt;
+      // wheel suspension: feel the ground under each corner, then tilt to match slopes and bumps
+      if (c.suspension !== false) {
+        const yaw = o.node.rotation.y, cs = Math.cos(yaw), sn = Math.sin(yaw);
+        const hw = st.halfW * 0.8, hl = st.halfLen * 0.75, base = p.y - st.bottom;
+        const feel = (lx, lz) => { const wx = p.x + lx * cs + lz * sn, wz = p.z - lx * sn + lz * cs; const h2 = rayNotSelf(rt, new CANNON.Vec3(wx, base + 1.2, wz), new CANNON.Vec3(wx, base - 3, wz), o); return h2 ? h2.point.y : base - 0.3; };
+        const fl = feel(-hw, hl), fr = feel(hw, hl), bl = feel(-hw, -hl), br = feel(hw, -hl);
+        const pitch = Math.atan2(((bl + br) - (fl + fr)) / 2, hl * 2), roll = Math.atan2(((fl + bl) - (fr + br)) / 2, hw * 2);
+        st.pitch = (st.pitch || 0) + (U.clamp(pitch, -0.6, 0.6) - (st.pitch || 0)) * Math.min(1, dt * 8);
+        st.roll = (st.roll || 0) + (U.clamp(roll, -0.5, 0.5) - (st.roll || 0)) * Math.min(1, dt * 8);
+        // a little body bounce from the springs
+        const lean = U.clamp(-thr * 0.04 + (brake ? 0.05 * Math.sign(st.speed) : 0), -0.08, 0.08);
+        st.lean = (st.lean || 0) + (lean - (st.lean || 0)) * Math.min(1, dt * 5);
+        o.node.rotation.set(st.pitch + st.lean, yaw, st.roll + st.steer * Math.min(1, Math.abs(st.speed) / max) * 0.06, 'YXZ');
+      }
       rt.setWorldPos(o, new L.Vec(p.x, p.y, p.z), true);
       st.spin += st.speed * dt / 0.35;
       for (const w of st.wheels) { w.n.rotation.set(w.r0.x + st.spin, w.r0.y + (w.front ? st.steer * 0.45 : 0), w.r0.z, 'YXZ'); }
