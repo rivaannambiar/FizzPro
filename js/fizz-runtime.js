@@ -101,7 +101,7 @@ function FizzRuntimeModule(Fizz) {
       this.parent = null; this.children = [];
       this.mr = U.comp(data, 'MeshRenderer'); this.collider = U.comp(data, 'Collider'); this.rb = U.comp(data, 'Rigidbody');
       this.pc = U.comp(data, 'PlayerController'); this.cam = U.comp(data, 'Camera');
-      this.uiText = U.comp(data, 'UIText'); this.uiButton = U.comp(data, 'UIButton'); this.ui = this.uiButton || this.uiText;
+      this.uiText = U.comp(data, 'UIText'); this.uiButton = U.comp(data, 'UIButton'); this.uiImage = U.comp(data, 'UIImage'); this.uiBar = U.comp(data, 'UIBar'); this.uiPanel = U.comp(data, 'UIPanel'); this.ui = this.uiButton || this.uiText || this.uiImage || this.uiBar || this.uiPanel;
       this.touching = new Set(); this.listens = false; this.wantsTouching = false;
       this.beh = {}; this.opacity = 1; this.started = false;
     }
@@ -693,7 +693,7 @@ function FizzRuntimeModule(Fizz) {
       c.moveX = mx; c.moveZ = mz; c.idle = ml < 0.01;
       const ck = L.normalizeKey(pc.crawlKey || 'c');
       if (pc.canCrawl !== false && this.pressedNow.has(ck) && !blocked && !this.ended) this.setCrawl(o, !c.crawling);
-      const running = pc.canRun !== false && this.keys.has('shift') && !c.crawling && !c.tired;
+      const running = pc.canRun !== false && (this.keys.has('shift') || !!(this.autoMove && this.autoMove.run && !blocked)) && !c.crawling && !c.tired;
       const speed = c.crawling ? (+pc.crawlSpeed || 2) : running ? c.runSpeed : c.walkSpeed * (c.tired ? 0.7 : 1);
       this.groundCheck(o);
       const now = this.time;
@@ -1109,6 +1109,7 @@ function FizzRuntimeModule(Fizz) {
         try { this.world.step(1 / 60, dt, 4); } catch (e) { console.error(e); }
         this.afterStepKinematic();
         this.syncDynamic();
+        this.watchdog(dt);
         this.updateTouches();
         if (Fizz.Kit) Fizz.Kit.post(this, dt);
         if (this.objects.some(o => o.destroyed)) {
@@ -1120,12 +1121,44 @@ function FizzRuntimeModule(Fizz) {
       for (const m of this.mixers) m.update(dt);
       this.updateParticles(dt);
       this.updateCamera(dt);
+      this.cameraWatchdog();
       this.updateOverlay();
       this.pressedNow.clear(); this.releasedNow.clear();
       this.mouse.dx = 0; this.mouse.dy = 0;
     }
+    /** Safety net: if physics breaks (NaN) or something is flung into space, put it back and say so. */
+    watchdog(dt) {
+      const ok = v => Number.isFinite(v.x) && Number.isFinite(v.y) && Number.isFinite(v.z);
+      this._wdT = (this._wdT || 0) + dt; const snap = this._wdT > 0.25; if (snap) this._wdT = 0;
+      for (const o of this.dynamics) {
+        const b = o.body; if (!b || o.destroyed) continue;
+        const bad = !ok(b.position) || !ok(b.velocity) || !Number.isFinite(b.quaternion.w) || !ok(b.angularVelocity);
+        const far = Math.abs(b.position.x) > 20000 || Math.abs(b.position.z) > 20000 || b.position.y > 4000;
+        const fast = o.isPlayer ? b.velocity.length() > 140 : b.velocity.length() > 400;
+        if (bad || far) {
+          const g = o._good; b.velocity.set(0, 0, 0); b.angularVelocity.set(0, 0, 0); b.force.set(0, 0, 0); b.torque.set(0, 0, 0);
+          if (g) { b.position.set(g.x, g.y + (o.isPlayer ? 0.3 : 0), g.z); b.quaternion.set(g.qx, g.qy, g.qz, g.qw); } else { b.position.set(0, 3, 0); b.quaternion.set(0, 0, 0, 1); }
+          b.previousPosition.copy(b.position); b.interpolatedPosition.copy(b.position); b.interpolatedQuaternion.copy(b.quaternion);
+          o.node.position.set(b.position.x, b.position.y, b.position.z); if (!o.isPlayer) o.node.quaternion.set(b.quaternion.x, b.quaternion.y, b.quaternion.z, b.quaternion.w);
+          o._wdN = (o._wdN || 0) + 1;
+          if (o._wdN <= 3) this.log(`⚠️ "${o.name}" ${bad ? 'broke (its physics turned into nonsense numbers)' : 'flew away into space'}, so Fizz put it back.${o._wdN === 3 ? ' (This keeps happening: check its Joint, Water, Rigidbody mass, or anything that pushes it.)' : ''}`, 'warn');
+          continue;
+        }
+        if (fast) { const k = (o.isPlayer ? 40 : 120) / b.velocity.length(); b.velocity.scale(k, b.velocity); if (!o._wdFast) { o._wdFast = true; this.log(`⚠️ "${o.name}" was going crazy fast, so Fizz slowed it down.`, 'warn'); } }
+        if (snap && (!o.isPlayer || (o.ctrl && o.ctrl.grounded))) o._good = { x: b.position.x, y: b.position.y, z: b.position.z, qx: b.quaternion.x, qy: b.quaternion.y, qz: b.quaternion.z, qw: b.quaternion.w };
+      }
+    }
+    cameraWatchdog() {
+      const cam = this.pcam; if (!cam) return;
+      const p = cam.position, q = cam.quaternion;
+      if (Number.isFinite(p.x) && Number.isFinite(p.y) && Number.isFinite(p.z) && Number.isFinite(q.w) && Number.isFinite(q.x)) { this._camGood = { p: p.clone(), q: q.clone() }; return; }
+      if (this._camGood) { p.copy(this._camGood.p); q.copy(this._camGood.q); } else { p.set(0, 5, 10); q.set(0, 0, 0, 1); }
+      this.camFollow = null; cam.updateMatrixWorld(true);
+      if (!this._camWarned) { this._camWarned = true; this.log('⚠️ The camera got lost (nonsense numbers), so Fizz put it back. If you see only sky, this was it.', 'warn'); }
+    }
     render(camera) {
       const THREE = this.THREE, cam = camera || this.camera;
+      if (!(Number.isFinite(cam.position.x) && Number.isFinite(cam.position.y) && Number.isFinite(cam.quaternion.w)) && this._camGood) { cam.position.copy(this._camGood.p); cam.quaternion.copy(this._camGood.q); cam.updateMatrixWorld(true); }
       Fizz.Sky.follow(this.sky, cam, this.scene);
       const focus = new THREE.Vector3();
       if (this.player && !this.player.destroyed) this.player.node.getWorldPosition(focus);
@@ -1234,17 +1267,76 @@ function FizzRuntimeModule(Fizz) {
 
     /* ---------- overlay: UI, bubbles, messages ---------- */
     createUI(o) {
-      const u = o.ui, btn = !!o.uiButton;
-      const el = document.createElement(btn ? 'button' : 'div');
-      el.className = 'fz-ui ' + (btn ? 'fz-btn' : '') + ' f-' + (u.font || 'bubbly') + (!btn && u.background ? ' bg' : '');
-      el.textContent = u.text;
-      el.style.fontSize = (+u.fontSize || 24) + 'px';
-      el.style.color = u.color || '#fff';
-      if (btn) el.style.background = u.background || '#ff4f5a';
-      Runtime.placeUI(el, u);
-      if (btn) el.addEventListener('pointerdown', ev => { ev.stopPropagation(); Fizz.Audio.play('click', 0.6); this.fireObj(o, 'clicked', { other: null }); });
+      const u = o.ui, kind = Runtime.uiKind(o.data);
+      const el = Runtime.buildUIEl(o.data, { text: t => this.uiFill(t) });
+      if (kind === 'button') el.addEventListener('pointerdown', ev => { ev.stopPropagation(); Fizz.Audio.play('click', 0.6); this.fireObj(o, 'clicked', { other: null }); this.uiAction(u); });
       this.overlay.appendChild(el);
       o.uiEl = el;
+      if ((kind === 'text' || kind === 'button') && /\{[^}]+\}/.test(u.text || '') || kind === 'bar') { this.uiLive = this.uiLive || []; this.uiLive.push(o); }
+    }
+    /** "Coins: {coins}" shows the value of the global variable coins */
+    uiFill(t) {
+      return String(t == null ? '' : t).replace(/\{\s*([A-Za-z_][\w]*)\s*\}/g, (m, n) => { const g = this.vm && this.vm.globals; if (g && g.has(n)) { const v = g.get(n); return typeof v === 'number' ? String(Math.round(v * 100) / 100) : L.toText(v); } return m; });
+    }
+    uiAction(u) {
+      const v = u.actionValue || '';
+      try {
+        switch (u.action) {
+          case 'scene': if (v) this.requestLoad(v, null, 'fade'); break;
+          case 'restart': this.requestRestart(null); break;
+          case 'message': if (v) this.vm.broadcast(v); break;
+          case 'toggle': case 'show': case 'hide': { const t = this.findByName(v); if (t) this.setVisible(t, u.action === 'toggle' ? !t.visibleFlag : u.action === 'show'); break; }
+          case 'win': this.endGame(true, v || 'You win!'); break;
+          case 'lose': this.endGame(false, v || 'Game over'); break;
+          case 'pause': if (Fizz.Kit3 && Fizz.Kit3.pause) Fizz.Kit3.pause(this, !this.paused); else this.paused = !this.paused; break;
+          case 'link': if (/^https:\/\//.test(v)) window.open(v, '_blank', 'noopener'); break;
+        }
+      } catch (e) { this.log(String(e.message || e), 'warn'); }
+    }
+    updateLiveUI() {
+      if (!this.uiLive) return;
+      for (const o of this.uiLive) {
+        if (o.destroyed || !o.uiEl) continue; const u = o.ui;
+        if (o.uiBar) Runtime.fillBar(o.uiEl, u, n => { const g = this.vm && this.vm.globals; return g && g.has(n) ? +g.get(n) : NaN; });
+        else { const t = this.uiFill(u.text); const tn = o.uiEl.querySelector('.fz-uitxt') || o.uiEl; if (tn.textContent !== t) tn.textContent = t; }
+      }
+    }
+    static uiKind(data) { const C = t => U.comp(data, t); return C('UIButton') ? 'button' : C('UIText') ? 'text' : C('UIImage') ? 'image' : C('UIBar') ? 'bar' : C('UIPanel') ? 'panel' : null; }
+    /** Build the element for any UI piece. Used by the game and by the editor's UI preview. */
+    static buildUIEl(data, opts) {
+      opts = opts || {}; const kind = Runtime.uiKind(data); const u = U.comp(data, { button: 'UIButton', text: 'UIText', image: 'UIImage', bar: 'UIBar', panel: 'UIPanel' }[kind]);
+      const fill = opts.text || (t => t);
+      const el = document.createElement(kind === 'button' ? 'button' : 'div');
+      if (kind === 'text' || kind === 'button') {
+        el.className = 'fz-ui ' + (kind === 'button' ? 'fz-btn' : '') + ' f-' + (u.font || 'bubbly') + (kind === 'text' && u.background ? ' bg' : '');
+        el.textContent = fill(u.text); el.style.fontSize = (+u.fontSize || 24) + 'px'; el.style.color = u.color || '#fff';
+        if (kind === 'button') el.style.background = u.background || '#ff4f5a';
+        if (+u.width) { el.style.width = (+u.width) + 'px'; el.style.boxSizing = 'border-box'; }
+      } else if (kind === 'image') {
+        el.className = 'fz-ui fz-uiimg';
+        const src = u.picture ? (String(u.picture).startsWith('builtin:') ? (Fizz.Library ? Fizz.Library.spriteURL(u.picture.slice(8)) : '') : ((Fizz.Assets.find(u.picture) || {}).data || '')) : '';
+        Object.assign(el.style, { width: (+u.width || 120) + 'px', height: (+u.height || 120) + 'px', backgroundImage: src ? `url(${src})` : '', backgroundSize: u.fit === 'cover' ? 'cover' : u.fit === 'stretch' ? '100% 100%' : 'contain', backgroundRepeat: 'no-repeat', backgroundPosition: 'center', borderRadius: (+u.round || 0) + 'px', opacity: u.opacity === undefined ? 1 : +u.opacity });
+        if (!src && opts.editor) { el.style.background = 'repeating-linear-gradient(45deg,#ffffff22 0 8px,#ffffff11 8px 16px)'; el.style.outline = '1px dashed #fff8'; el.textContent = '🖼'; el.style.display = 'grid'; el.style.placeItems = 'center'; el.style.fontSize = '28px'; }
+      } else if (kind === 'bar') {
+        el.className = 'fz-ui fz-uibar';
+        Object.assign(el.style, { width: (+u.width || 220) + 'px', height: (+u.height || 22) + 'px', background: u.back || 'rgba(0,0,0,.45)', borderRadius: (+u.height || 22) / 2 + 'px', overflow: 'hidden', border: '2px solid rgba(255,255,255,.75)', boxSizing: 'border-box', textAlign: 'center' });
+        const f = document.createElement('div'); f.className = 'fz-barfill'; Object.assign(f.style, { position: 'absolute', left: 0, top: 0, bottom: 0, width: '60%', background: u.color || '#7ed957', transition: 'width .15s' }); el.appendChild(f);
+        const lb = document.createElement('div'); lb.className = 'fz-uitxt f-bubbly'; Object.assign(lb.style, { position: 'relative', fontSize: Math.max(10, (+u.height || 22) * 0.62) + 'px', lineHeight: ((+u.height || 22) - 4) + 'px', color: '#fff', fontFamily: '"Lilita One","Nunito",sans-serif', whiteSpace: 'nowrap' }); el.appendChild(lb);
+        Runtime.fillBar(el, u, () => NaN);
+      } else if (kind === 'panel') {
+        el.className = 'fz-ui fz-uipanel';
+        Object.assign(el.style, { width: (+u.width || 300) + 'px', height: (+u.height || 200) + 'px', background: u.color || '#140c14', opacity: u.opacity === undefined ? 0.8 : +u.opacity, borderRadius: (+u.round === 0 ? 0 : (+u.round || 18)) + 'px', border: u.border ? `3px solid ${u.border}` : 'none', boxSizing: 'border-box', pointerEvents: 'none' });
+      }
+      Runtime.placeUI(el, u);
+      if (kind === 'bar' || kind === 'panel' || kind === 'image') el.style.textAlign = '';
+      return el;
+    }
+    static fillBar(el, u, getVar) {
+      let val = u.variable ? getVar(u.variable) : NaN; if (!Number.isFinite(val)) val = +u.value || 0;
+      let max = Number.isFinite(+u.max) && String(u.max).trim() !== '' ? +u.max : getVar(String(u.max || '')); if (!Number.isFinite(max) || max <= 0) max = 100;
+      const pct = Math.max(0, Math.min(1, val / max));
+      const f = el.querySelector('.fz-barfill'); if (f) { f.style.width = (pct * 100).toFixed(1) + '%'; if (u.lowColor && pct < 0.3) f.style.background = u.lowColor; else f.style.background = u.color || '#7ed957'; }
+      const lb = el.querySelector('.fz-uitxt'); if (lb) { const t = u.label === undefined ? '' : String(u.label).replace('{value}', Math.round(val)).replace('{max}', Math.round(max)); if (lb.textContent !== t) lb.textContent = t; }
     }
     static placeUI(el, u) {
       const a = u.anchor || 'top-left', ox = (+u.offsetX || 0) + 'px', oy = (+u.offsetY || 0) + 'px';
@@ -1290,6 +1382,7 @@ function FizzRuntimeModule(Fizz) {
     }
     updateOverlay() {
       const THREE = this.THREE;
+      this.updateLiveUI();
       const r = this.canvas.getBoundingClientRect(), W = r.width, H = r.height;
       const v = new THREE.Vector3();
       for (const [o, b] of this.bubbles) {
@@ -1642,7 +1735,9 @@ function FizzRuntimeModule(Fizz) {
         case 'tag': o.tag = L.toText(v); return true;
         case 'text':
           if (!o.ui) throw new L.FizzError(`"${o.name}" isn't a UI Text or UI Button, so it has no text.`, node && node.line, node && node.col, 'Add a UI Text from the + menu.');
-          o.ui.text = L.toText(v); if (o.uiEl) o.uiEl.textContent = o.ui.text; return true;
+          o.ui.text = L.toText(v); if (o.uiEl) { const tn = o.uiEl.querySelector('.fz-uitxt') || o.uiEl; tn.textContent = this.uiFill(o.ui.text); } return true;
+        case 'value': if (o.uiBar) { o.uiBar.value = num('a number'); if (o.uiEl) Runtime.fillBar(o.uiEl, o.uiBar, n => { const g = this.vm && this.vm.globals; return g && g.has(n) ? +g.get(n) : NaN; }); return true; } return false;
+        case 'max': if (o.uiBar) { o.uiBar.max = num('a number'); return true; } return false;
         case 'walkspeed': if (!o.ctrl) return false; o.ctrl.walkSpeed = num('a number'); return true;
         case 'runspeed': if (!o.ctrl) return false; o.ctrl.runSpeed = num('a number'); return true;
         case 'jumpheight': if (!o.ctrl) return false; o.ctrl.jumpHeight = num('a number'); return true;
