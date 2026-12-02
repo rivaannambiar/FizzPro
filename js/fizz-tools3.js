@@ -412,12 +412,18 @@ T3.autoRig = async function (o, opts) {
   const THREE = Fizz.libs.THREE;
   tpl.root.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(tpl.root), size = box.getSize(new THREE.Vector3());
-  const H = size.y, cx = (box.min.x + box.max.x) / 2, pad = Math.max(size.x, size.z, H);
+  const H = size.y, cx = (box.min.x + box.max.x) / 2, cz = (box.min.z + box.max.z) / 2, pad = Math.max(size.x, size.z, H);
+  // which way does it face? arms stick out sideways, so the wide direction is left-right
+  const pts = []; { const v = new THREE.Vector3(); tpl.root.traverse(m => { if (!m.isMesh) return; const P = m.geometry.attributes.position; const step = Math.max(1, Math.floor(P.count / 6000)); for (let i = 0; i < P.count; i += step) { v.fromBufferAttribute(P, i).applyMatrix4(m.matrixWorld); pts.push([v.x, v.y, v.z]); } }); }
+  const pct = (arr, f) => { const a = arr.slice().sort((x, y) => x - y); return a.length ? a[Math.floor(a.length * f)] : 0; };
+  const mid = pts.filter(p => (p[1] - box.min.y) / (H || 1) > 0.42 && (p[1] - box.min.y) / (H || 1) < 0.8);
+  const sideways = opts.facing === 'forward' ? false : opts.facing === 'sideways' ? true : pct(mid.map(p => Math.abs(p[2] - cz)), 0.97) > pct(mid.map(p => Math.abs(p[0] - cx)), 0.97) * 1.25;
+  const lat = p => sideways ? -(p[2] - cz) : p[0] - cx, latSize = sideways ? size.z : size.x;
   const isl = Fizz.Assets.modelIslands(tpl).filter(x => x.tris.length >= 4);
   let parts = null;
   // 1) a model built from separate pieces: sort the pieces into body parts
   if (isl.length >= 4 && !opts.slice) {
-    const role = x => { const y = (x.center.y - box.min.y) / (H || 1), dx = (x.center.x - cx) / (size.x || 1); if (y > 0.72 && Math.abs(dx) < 0.25) return 'head'; if (y < 0.42) return dx < 0 ? 'legL' : 'legR'; if (Math.abs(dx) > 0.17 && y < 0.88) return dx < 0 ? 'armL' : 'armR'; return 'body'; };
+    const role = x => { const y = (x.center.y - box.min.y) / (H || 1), dx = lat([x.center.x, 0, x.center.z]) / (latSize || 1); if (y > 0.72 && Math.abs(dx) < 0.25) return 'head'; if (y < 0.42) return dx < 0 ? 'legL' : 'legR'; if (Math.abs(dx) > 0.17 && y < 0.88) return dx < 0 ? 'armL' : 'armR'; return 'body'; };
     const groups = { head: [], armL: [], armR: [], legL: [], legR: [] };
     for (const x of isl) { const r = role(x); if (groups[r]) groups[r].push(x); }
     const found = Object.values(groups).filter(g => g.length).length;
@@ -428,20 +434,20 @@ T3.autoRig = async function (o, opts) {
   }
   // 2) one solid mesh: slice it into head, arms and legs by its shape
   if (!parts) {
-    const pts = []; const v = new THREE.Vector3();
-    tpl.root.traverse(m => { if (!m.isMesh) return; const P = m.geometry.attributes.position; const step = Math.max(1, Math.floor(P.count / 6000)); for (let i = 0; i < P.count; i += step) { v.fromBufferAttribute(P, i).applyMatrix4(m.matrixWorld); pts.push([v.x, v.y, v.z]); } });
     const yN = p => (p[1] - box.min.y) / (H || 1);
     const headY = box.min.y + H * (opts.head || 0.8), legTop = box.min.y + H * (opts.legs || 0.42);
-    const hip = pts.filter(p => yN(p) > 0.42 && yN(p) < 0.56).map(p => Math.abs(p[0] - cx)).sort((a, b) => a - b);
-    let torsoHalf = hip.length ? hip[Math.floor(hip.length * 0.92)] : size.x * 0.2; torsoHalf = Math.max(torsoHalf, size.x * 0.12);
+    const hip = pts.filter(p => yN(p) > 0.42 && yN(p) < 0.56).map(p => Math.abs(lat(p))).sort((a, b) => a - b);
+    let torsoHalf = hip.length ? hip[Math.floor(hip.length * 0.92)] : latSize * 0.2; torsoHalf = Math.max(torsoHalf, latSize * 0.12);
     const band = pts.filter(p => p[1] > legTop && p[1] < headY);
-    const out = band.filter(p => Math.abs(p[0] - cx) > torsoHalf * 1.12).length;
+    const out = band.filter(p => Math.abs(lat(p)) > torsoHalf * 1.12).length;
     const hasArms = band.length && out / band.length > 0.03;
     const r3 = n => Math.round(n * 1000) / 1000, B = (x1, y1, z1, x2, y2, z2) => 's(' + [x1, y1, z1, x2, y2, z2].map(r3).join(' ') + ')';
-    const z1 = box.min.z - pad, z2 = box.max.z + pad;
-    parts = [{ role: 'head', tok: B(box.min.x - pad, headY, z1, box.max.x + pad, box.max.y + pad, z2) },
-      { role: 'legL', tok: B(box.min.x - pad, box.min.y - pad, z1, cx, legTop, z2) }, { role: 'legR', tok: B(cx, box.min.y - pad, z1, box.max.x + pad, legTop, z2) }];
-    if (hasArms) parts.push({ role: 'armL', tok: B(box.min.x - pad, legTop, z1, cx - torsoHalf * 1.1, headY, z2) }, { role: 'armR', tok: B(cx + torsoHalf * 1.1, legTop, z1, box.max.x + pad, headY, z2) });
+    const BIG = pad * 2;
+    // a box between two left-right amounts (l1..l2) and two heights, whichever way the model faces
+    const LB = (l1, y1, l2, y2) => sideways ? B(box.min.x - pad, y1, cz - l2, box.max.x + pad, y2, cz - l1) : B(cx + l1, y1, box.min.z - pad, cx + l2, y2, box.max.z + pad);
+    parts = [{ role: 'head', tok: LB(-BIG, headY, BIG, box.max.y + pad) },
+      { role: 'legL', tok: LB(-BIG, box.min.y - pad, 0, legTop) }, { role: 'legR', tok: LB(0, box.min.y - pad, BIG, legTop) }];
+    if (hasArms) parts.push({ role: 'armL', tok: LB(-BIG, legTop, -torsoHalf * 1.1, headY) }, { role: 'armR', tok: LB(torsoHalf * 1.1, legTop, BIG, headY) });
   }
   const NAMES = { head: 'Head', armL: 'Left Arm', armR: 'Right Arm', legL: 'Left Leg', legR: 'Right Leg' };
   const list = parts.filter(p => p.role !== 'body').map(p => ({ tok: p.tok, name: NAMES[p.role], role: p.role }));
@@ -453,18 +459,20 @@ T3.autoRig = async function (o, opts) {
   const rig = o.components.find(c => c.type === 'Rig') || (o.components.push(Fizz.makeComponent('Rig', {})), o.components[o.components.length - 1]);
   for (const p of list) { const m = made.find(x => x.name.startsWith(p.name)); if (m) rig[p.role] = m.name; }
   rig.auto = true; rig.pivot = 'auto';
+  if (sideways) { if (info.mr.front !== 'left') info.mr.front = 'right'; } else if (info.mr.front === 'left' || info.mr.front === 'right') info.mr.front = '';
   ed.commit(); ed.renderAll();
-  if (!opts.quiet) ed.toast('Rigged! Press Play: it walks when it moves. Wrong split? Use "Auto-rig (adjust)" to move the neck and hip lines.');
+  if (!opts.quiet) ed.toast(sideways ? 'Rigged! This model faces sideways, so "Front faces" is set to Right. If it walks backwards, change it to Left (in Shape).' : 'Rigged! Press Play: it walks when it moves. Walking backwards? Set "Front faces" to Backward (in Shape).');
   return made;
 };
 T3.autoRigAdjust = async function (o) {
   const ed = ED(), h = ed.h;
   const head = h('input', { type: 'range', min: 0.55, max: 0.95, step: 0.01, value: 0.8 }), legs = h('input', { type: 'range', min: 0.15, max: 0.6, step: 0.01, value: 0.42 });
-  const body = h('div', {}, h('div', { class: 'f' }, h('label', { text: 'Neck line (higher = smaller head)' }), head), h('div', { class: 'f' }, h('label', { text: 'Hip line (higher = longer legs)' }), legs),
+  const facing = h('select', { class: 'in' }, h('option', { value: '', text: 'Work it out for me' }), h('option', { value: 'forward', text: 'Toward the camera / away' }), h('option', { value: 'sideways', text: 'Sideways (left or right)' }));
+  const body = h('div', {}, h('div', { class: 'f' }, h('label', { text: 'Which way does its face point?' }), facing), h('div', { class: 'f' }, h('label', { text: 'Neck line (higher = smaller head)' }), head), h('div', { class: 'f' }, h('label', { text: 'Hip line (higher = longer legs)' }), legs),
     h('div', { class: 'card-desc', text: 'This slices the model by height, which works best for one-piece characters (like a banana man). The arms are found automatically.' }));
   const ok = await ed.modal('Auto-rig (adjust)', 'Move the lines to where the neck and hips are on your character.', [{ label: 'Cancel', value: null }, { label: 'Rig it', value: 'ok', primary: true }], body);
   if (!ok) return;
-  return T3.autoRig(o, { slice: true, head: +head.value, legs: +legs.value, quiet: false });
+  return T3.autoRig(o, { slice: true, head: +head.value, legs: +legs.value, facing: facing.value, quiet: false });
 };
 T3.menuFor = function (o) {
   if (!T3.isModel(o)) return [];
