@@ -376,6 +376,16 @@ function FizzRuntimeModule(Fizz) {
     worldScale(o) { const THREE = this.THREE; const s = new THREE.Vector3(); o.node.getWorldScale(s); return new THREE.Vector3(Math.abs(s.x) || 0.001, Math.abs(s.y) || 0.001, Math.abs(s.z) || 0.001); }
 
     shapeInfo(o, col) {
+      const info = this.shapeInfo0(o, col);
+      // 2D games: what you see is what you hit, whatever its depth (Z) is
+      if (this.twoD && info.kind === 'box' && !o.pc) {
+        const q = new this.THREE.Quaternion(); o.node.getWorldQuaternion(q);
+        const zAxis = new this.THREE.Vector3(0, 0, 1).applyQuaternion(q);
+        if (Math.abs(zAxis.z) > 0.98) info.half.z = Math.max(info.half.z, 60);
+      }
+      return info;
+    }
+    shapeInfo0(o, col) {
       const THREE = this.THREE;
       const s = this.worldScale(o);
       let shape = col.shape && col.shape !== 'auto' ? col.shape : null;
@@ -507,7 +517,22 @@ function FizzRuntimeModule(Fizz) {
       if (this.player) { this.log('There is more than one Player Controller. Only "' + this.player.name + '" will be controlled.', 'tip'); return; }
       this.player = o;
       const pc = o.pc, s = this.worldScale(o);
-      const r = 0.5 * Math.max(s.x, s.z) * 0.92, h = 2 * s.y;
+      let r = 0.5 * Math.max(s.x, s.z) * 0.92, h = 2 * s.y;
+      // the hitbox matches what the player looks like (a capsule is 2 tall, a cube, sprite or model is its own size)
+      const pm = o.node.userData.mesh;
+      if (o.mr && o.mr.shape !== 'capsule' && pm) {
+        o.node.updateMatrixWorld(true);
+        const bb = new THREE.Box3().setFromObject(pm);
+        if (!bb.isEmpty()) {
+          const sz = bb.getSize(new THREE.Vector3()), ctr = bb.getCenter(new THREE.Vector3()), np = o.node.getWorldPosition(new THREE.Vector3());
+          const flat = ['image', 'sprite', 'pixel3d'].includes(o.mr.shape) || sz.z < 0.15;
+          h = Math.max(0.3, sz.y);
+          r = Math.min(h / 2, 0.5 * (flat ? sz.x : Math.max(sz.x, sz.z)) * 0.92);
+          const dy = ctr.y - np.y;
+          if (Math.abs(dy) > 0.02) pm.position.y -= dy / (s.y || 1); // centre the look on the hitbox
+          o.flatLook = flat;
+        }
+      }
       const body = new CANNON.Body({ mass: 5, type: CANNON.Body.DYNAMIC, fixedRotation: true, linearDamping: 0 });
       const mid = Math.max(0, h / 2 - r);
       body.addShape(new CANNON.Sphere(r), new CANNON.Vec3(0, -mid, 0));
@@ -673,7 +698,7 @@ function FizzRuntimeModule(Fizz) {
       if (c.grounded) { c.lastGrounded = now; c.jumpsLeft = pc.doubleJump ? 1 : 0; }
       let tvx = mx * speed, tvz = mz * speed;
       if (c.grounded && c.groundBody && c.groundBody.type === this.CANNON.Body.KINEMATIC) { tvx += c.groundBody.velocity.x; tvz += c.groundBody.velocity.z; }
-      const v = b.velocity, accel = c.grounded ? 60 : 16;
+      const v = b.velocity, accel = c.grounded ? 60 : (view === 'side' ? 45 : 16);
       v.x = approach(v.x, tvx, accel * dt); v.z = approach(v.z, tvz, accel * dt);
       if ((this.pressedNow.has('space') || (view === 'side' && (this.pressedNow.has('w') || this.pressedNow.has('up')))) && pc.canJump !== false && c.canMove && !this.ended && !blocked && !c.crawling) c.jumpBuffer = now;
       if (now - c.jumpBuffer < 0.14) {
@@ -681,9 +706,14 @@ function FizzRuntimeModule(Fizz) {
         if (now - c.lastGrounded < 0.12 && !c.jumping) { v.y = jv; c.jumping = true; c.jumpBuffer = -1; c.lastGrounded = -1; c.grounded = false; }
         else if (!c.grounded && c.jumpsLeft > 0) { v.y = jv * 0.92; c.jumpsLeft--; c.jumpBuffer = -1; }
       }
-      if (c.grounded && v.y <= 0.05) c.jumping = false;
+      if (c.grounded && v.y <= 0.05) { c.jumping = false; c.jumpCut = false; }
+      // platformer feel: let go of jump early for a short hop
+      if (view === 'side' && c.jumping && !c.jumpCut && v.y > 0 && !this.keys.has('space') && !this.keys.has('w') && !this.keys.has('up')) { v.y *= 0.6; c.jumpCut = true; }
       if (c.grounded && !c.jumping && c.idle) { v.x = approach(v.x, tvx, 120 * dt); v.z = approach(v.z, tvz, 120 * dt); }
-      if (view !== 'first' && !c.idle && (!o.parent)) {
+      if (view === 'side' && o.flatLook && o.node.userData.mesh) {
+        const pm = o.node.userData.mesh;
+        if (Math.abs(mx) > 0.01) pm.scale.x = Math.abs(pm.scale.x) * (mx < 0 ? -1 : 1);
+      } else if (view !== 'first' && !c.idle && (!o.parent)) {
         const target = Math.atan2(mx, mz);
         const e = o.node.rotation;
         o.node.rotation.set(0, angleLerp(e.y, target, 1 - Math.exp(-c.turnSpeed * dt)), 0, 'YXZ');
@@ -1739,7 +1769,7 @@ function FizzRuntimeModule(Fizz) {
       const g = Math.abs(rt.world.gravity.y) || 18;
       if (t.isPlayer && t.ctrl) {
         const h = num(a, 0, 'jump', 'a height', n, t.ctrl.jumpHeight);
-        if (t.ctrl.grounded || rt.time - t.ctrl.lastGrounded < 0.12) { t.body.velocity.y = Math.sqrt(2 * g * Math.max(0.05, h)); t.ctrl.jumping = true; t.ctrl.lastGrounded = -1; }
+        if (t.ctrl.grounded || rt.time - t.ctrl.lastGrounded < 0.12) { t.body.velocity.y = Math.sqrt(2 * g * Math.max(0.05, h)); t.ctrl.jumping = true; t.ctrl.jumpCut = true; t.ctrl.lastGrounded = -1; }
         return;
       }
       const h = num(a, 0, 'jump', 'a height', n, 1.5);
@@ -1894,7 +1924,8 @@ function FizzRuntimeModule(Fizz) {
    * Export a game as one HTML file that runs anywhere
    * ====================================================================== */
   Fizz.Export = {
-    html(project) {
+    html(project, opts) {
+      opts = opts || {};
       const keep = ['lang', 'docs', 'engine', 'runtime', 'library', 'maker', 'kit', 'kit2', 'kit3'];
       const mods = (Fizz.__modules || []).filter(m => keep.includes(m.name));
       const seen = new Set();
@@ -1916,7 +1947,7 @@ function FizzRuntimeModule(Fizz) {
         '<style>html,body{margin:0;height:100%;background:#120c0a;overflow:hidden}#game{position:fixed;inset:0}#fz-load{position:fixed;inset:0;display:grid;place-items:center;color:#fbf1e3;font:700 18px Nunito,system-ui,sans-serif}</style>\n' +
         '<script type="importmap">' + JSON.stringify({ imports: { three: Fizz.CDN.three, 'three/addons/': Fizz.CDN.addons, 'cannon-es': Fizz.CDN.cannon } }) + S + '\n</head>\n<body>\n<div id="fz-load">Loading ' + title + '…</div>\n<div id="game"></div>\n' +
         '<script>\n' + code + '\n' + S + '\n' +
-        '<script>window.FIZZ_PROJECT = ' + json + ';' + S + '\n' +
+        '<script>window.FIZZ_PROJECT = ' + json + ';' + (opts.debug ? 'window.FIZZ_DEBUG = true;' : '') + S + '\n' +
         '<script type="module">\n' + imports.join('\n') + '\nwindow.Fizz.setLibs({ ' + libs.join(', ') + ' });\n' + S + '\n' +
         '<script>\nsetTimeout(function(){ if (!window.Fizz.libs) document.getElementById("fz-load").textContent = "Could not load Three.js from the internet. Check your connection and reload."; }, 15000);\n' +
         'window.Fizz.whenLibsReady(function(){ document.getElementById("fz-load").remove(); window.Fizz.Player.boot(document.getElementById("game"), window.FIZZ_PROJECT); });\n' + S + '\n</body>\n</html>\n';
