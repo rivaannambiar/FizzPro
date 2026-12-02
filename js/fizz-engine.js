@@ -474,9 +474,39 @@ function FizzEngineModule(Fizz) {
       geo.computeBoundingBox(); geo.computeBoundingSphere();
       mesh.geometry = geo; return true;
     },
+    /** Connected pieces of one mesh (vertices in the same spot count as joined), as lists of triangle start indices, in a fixed order. */
+    _islandsOf(mesh) {
+      const g = mesh.geometry; this._isleCache = this._isleCache || new WeakMap();
+      if (this._isleCache.has(g)) return this._isleCache.get(g);
+      const pos = g.attributes.position; if (!pos) return [];
+      const n = g.index ? g.index.count : pos.count, at = i => g.index ? g.index.getX(i) : i;
+      const key = new Map(), par = new Int32Array(pos.count);
+      for (let i = 0; i < pos.count; i++) { const k = Math.round(pos.getX(i) * 1e4) + ',' + Math.round(pos.getY(i) * 1e4) + ',' + Math.round(pos.getZ(i) * 1e4); if (key.has(k)) par[i] = key.get(k); else { key.set(k, i); par[i] = i; } }
+      const find = x => { while (par[x] !== x) { par[x] = par[par[x]]; x = par[x]; } return x; };
+      for (let i = 0; i + 2 < n; i += 3) { const a = find(at(i)), b = find(at(i + 1)), c2 = find(at(i + 2)); if (a !== b) par[a] = b; const b2 = find(b); if (c2 !== b2) par[c2] = b2; }
+      const groups = new Map();
+      for (let i = 0; i + 2 < n; i += 3) { const r = find(at(i)); if (!groups.has(r)) groups.set(r, []); groups.get(r).push(i); }
+      const out = [...groups.values()].sort((x, y) => x[0] - y[0]);
+      this._isleCache.set(g, out); return out;
+    },
+    /** Every connected piece of a model: [{ path, idx, tris, box, center, size }] in model space. */
+    modelIslands(tpl) {
+      const THREE = T(), out = [];
+      tpl.root.updateMatrixWorld(true);
+      const walk = (n, path) => {
+        if (n.isMesh && n.visible) {
+          const isl = this._islandsOf(n), pos = n.geometry.attributes.position, g = n.geometry, at = i => g.index ? g.index.getX(i) : i, v = new THREE.Vector3();
+          isl.forEach((tris, idx) => { const box = new THREE.Box3(); for (const t of tris) for (let k = 0; k < 3; k++) box.expandByPoint(v.fromBufferAttribute(pos, at(t + k)).applyMatrix4(n.matrixWorld)); out.push({ path, idx, tris, box, center: box.getCenter(new THREE.Vector3()), size: box.getSize(new THREE.Vector3()), mesh: n }); });
+        }
+        n.children.forEach((ch, i) => walk(ch, path === '' ? String(i) : path + '.' + i));
+      };
+      walk(tpl.root, '');
+      return out;
+    },
     /** Applies one cut token to the meshes of a model copy, keeping the inside or outside. */
     _applyCut(c, tok, keepInside) {
       const meshes = []; c.traverse(m => { if (m.isMesh && m.visible) meshes.push(m); });
+
       const bx = this._cutBox(tok);
       if (!bx) { const n = this.nodeAt(c, tok); if (n) { if (keepInside) return n; n.removeFromParent(); } return null; }
       if (bx.slice) { meshes.forEach(m => { if (!this._sliceTris(m, bx, keepInside)) m.visible = false; }); return null; }
@@ -484,23 +514,55 @@ function FizzEngineModule(Fizz) {
       meshes.forEach(m => { const st = pk.get(m) || new Set(); if (!this._keepTris(m, i => keepInside ? st.has(i) : !st.has(i))) m.visible = false; });
       return null;
     },
-    /** spec "-t1,t2,…" = the model with those cuts taken out (in order); spec "t" or "t!t1,t2" = only piece t, after the earlier cuts t1,t2. Tokens: a part path, b(box) or s(box). */
+    /** Triangle sets picked by i(...) / m(...) tokens, per mesh, measured on the untouched copy. */
+    _indexSets(c, toks) {
+      const want = new Map();
+      for (const tok of toks) for (const t of tok.split('+')) {
+        const mm = /^([im])\(([^|)]*)\|([^)]*)\)$/.exec(t.trim()); if (!mm) continue;
+        const mesh = this.nodeAt(c, mm[2]); if (!mesh || !mesh.isMesh) continue;
+        const ids = mm[3].split(',').map(Number).filter(x => !isNaN(x));
+        const set = want.get(mesh) || new Set();
+        if (mm[1] === 'i') { const isl = this._islandsOf(mesh); for (const id of ids) (isl[id] || []).forEach(x => set.add(x)); }
+        else { const g = mesh.geometry, n = g.index ? g.index.count : g.attributes.position.count; const groups = g.groups && g.groups.length ? g.groups : [{ start: 0, count: n, materialIndex: 0 }]; for (const gr of groups) if (ids.includes(gr.materialIndex)) for (let i = gr.start; i + 2 < gr.start + gr.count; i += 3) set.add(i); }
+        want.set(mesh, set);
+      }
+      return want;
+    },
+    _isIdx(tok) { return /^[im]\(/.test(tok); },
+    /** spec "-t1,t2,…" = the model with those cuts taken out (in order); spec "t" or "t!t1,t2" = only piece t, after the earlier cuts t1,t2. Tokens: a part path, b(box), s(box), i(path|pieces) or m(path|materials); "a+b" joins pieces. */
     derivePart(tpl, spec) {
       const THREE = T();
       const c = this.cloneModel(tpl); c.updateMatrixWorld(true);
       const toks = str => (str || '').split(/,(?![^(]*\))/).filter(Boolean);
+      const meshesOf = () => { const ms = []; c.traverse(m => { if (m.isMesh) ms.push(m); }); return ms; };
       const run = list => { const pre = list.map(t => this._cutBox(t) ? null : this.nodeAt(c, t)); list.forEach((t, i) => { if (this._cutBox(t)) this._applyCut(c, t, false); else if (pre[i]) pre[i].removeFromParent(); c.updateMatrixWorld(true); }); };
+      // index-based picks must be measured before anything else changes the triangles
+      const applyIdx = (keepToks, removeToks) => {
+        const keep = keepToks.length ? this._indexSets(c, keepToks) : null, rem = this._indexSets(c, removeToks);
+        for (const m of meshesOf()) {
+          const k = keep ? keep.get(m) : null, r = rem.get(m);
+          if (keep && !k) { m.visible = false; continue; }
+          if (!k && !r) continue;
+          if (!this._keepTris(m, i => (k ? k.has(i) : true) && !(r && r.has(i)))) m.visible = false;
+        }
+        c.updateMatrixWorld(true);
+      };
       let root;
       if (spec[0] === '-') {
-        run(toks(spec.slice(1)));
+        const all = toks(spec.slice(1));
+        applyIdx([], all.filter(t => this._isIdx(t)));
+        run(all.filter(t => !this._isIdx(t)));
         root = c;
       } else {
         const [main, before] = spec.split('!');
-        const mainNode = this._cutBox(main) ? null : this.nodeAt(c, main);
-        run(toks(before));
+        const prev = toks(before);
+        const idxMain = this._isIdx(main) || main.includes(')+');
+        const mainNode = this._cutBox(main) || idxMain ? null : this.nodeAt(c, main);
+        applyIdx(idxMain ? [main] : [], prev.filter(t => this._isIdx(t)));
+        run(prev.filter(t => !this._isIdx(t)));
         let piece;
-        if (this._cutBox(main)) {
-          this._applyCut(c, main, true);
+        if (this._cutBox(main) || idxMain) {
+          if (this._cutBox(main)) this._applyCut(c, main, true);
           const gone = []; c.traverse(m => { if (m.isMesh && !m.visible) gone.push(m); }); gone.forEach(m => m.removeFromParent());
           let any = false; c.traverse(m => { if (m.isMesh) any = true; }); if (!any) return null;
           piece = c;
