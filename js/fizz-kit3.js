@@ -87,7 +87,7 @@ function FizzKit3Module(Fizz) {
     ov.style.setProperty('--fz3-font', font); ov.style.setProperty('--fz3-title', `'${th.titleFont}'`);
     ov.style.setProperty('--fz3-accent', th.accent); ov.style.setProperty('--fz3-panel', th.panel); ov.style.setProperty('--fz3-text', th.text); ov.style.setProperty('--fz3-radius', (+th.radius || 0) + 'px');
     if (c.fps) { rt.k3.fpsEl = el('div', 'fz3-fps', '-- fps'); rt.kit.ui.appendChild(rt.k3.fpsEl); }
-    if (c.pause.enabled) { const b = el('button', 'fz3-pbtn', '⏸'); b.title = 'Pause'; b.addEventListener('pointerdown', e => { e.stopPropagation(); }); b.addEventListener('click', e => { e.stopPropagation(); K3.pause(rt, !rt.paused); }); rt.kit.ui.appendChild(b); rt.k3.pbtn = b; }
+    if (c.pause.enabled) { const b = el('button', 'fz3-pbtn', '⏸'); b.title = 'Pause'; b.addEventListener('pointerdown', e => { e.stopPropagation(); }); b.addEventListener('click', e => { e.stopPropagation(); K3.pause(rt, !rt.paused); }); rt.kit.ui.appendChild(b); { const fl = (rt.container || document).querySelector('.fz-full'); if (fl) fl.style.right = '58px'; } rt.k3.pbtn = b; }
     setupMobile(rt, c);
     if (rt.on) rt.on(window, 'keydown', e => { if (rt.paused && rt.k3 && rt.k3.pauseEl && (e.key === 'Escape' || e.key.toLowerCase() === (c.pause.key || 'p'))) { e.preventDefault(); K3.pause(rt, false); } });
     buildLayouts(rt);
@@ -503,7 +503,7 @@ function FizzKit3Module(Fizz) {
 
   /* ------------------------------------------------ Chaos Monkeys button (studio, full screen and test tabs) */
   function setupChaosButton(rt) {
-    const b = el('button', 'fz3-pbtn', '🐒'); b.style.right = (window.FizzStudio && !rt.opts.exported ? 106 : 58) + 'px'; b.title = 'Chaos Monkeys: let test bots loose';
+    const b = el('button', 'fz3-pbtn', '🐒'); b.style.right = (window.FizzStudio && !rt.opts.exported ? 106 : 106) + 'px'; b.title = 'Chaos Monkeys: let test bots loose';
     b.addEventListener('pointerdown', e => e.stopPropagation());
     b.addEventListener('click', e => {
       e.stopPropagation(); if (document.pointerLockElement) document.exitPointerLock();
