@@ -1263,7 +1263,8 @@ function fieldRow(o, c, f, root) {
   switch (f.type) {
     case 'select': {
       const cur = String(c[f.k]);
-      input = h('select', { class: 'in' }, f.options().map(([v, t]) => h('option', { value: String(v), text: t, selected: String(v) === cur ? true : null })));
+      const opts = (typeof f.options === 'function' ? f.options(c, o) : f.options || []).map(x => Array.isArray(x) ? x : [x, String(x).charAt(0).toUpperCase() + String(x).slice(1)]);
+      input = h('select', { class: 'in' }, opts.map(([v, t]) => h('option', { value: String(v), text: t, selected: String(v) === cur ? true : null })));
       input.addEventListener('change', () => set(f.bool ? input.value === 'true' : f.num ? +input.value : input.value));
       break;
     }
@@ -2720,6 +2721,6 @@ function boot() {
   });
 }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
-window.FizzStudio = { S, V, select, breakApart, cutBoxStart, cutBoxApply, undoCuts, startPlay, stopPlay, loadProject, addObject, importFiles, openScript, showHub, hideHub, exportGame, openLibrary, insertList, playInNewTab,
+window.FizzStudio = { S, V, undo, redo, select, breakApart, cutBoxStart, cutBoxApply, undoCuts, startPlay, stopPlay, loadProject, addObject, importFiles, openScript, showHub, hideHub, exportGame, openLibrary, insertList, playInNewTab,
   ed: { openScript, switchScene, card, numInput, h, icon, toast, modal, askText, confirmBox, showMenu, commit, renderAll, renderInspector, renderBottom, renderTree, objs, byId, scene, insertList, select, uniqueName, addAsset, saveFile, refreshNode, startPlay, stopPlay, spawnPoint, log, markDirty, rebuildScene, bytesToDataURL, pickFile, importPicture, safeName, newStory, cloneSubtree, Store, get THREE() { return THREE; }, get project() { return S.project; } } };
 })();
