@@ -20,7 +20,7 @@ function panel(title, ic, onClose) {
   const body = h('div', { class: 'tool-body' });
   const acts = h('div', { class: 'tool-acts' });
   const close = () => { el.remove(); document.removeEventListener('keydown', esc, true); if (onClose) onClose(); };
-  const esc = e => { if (e.key === 'Escape' && !e.target.closest('input,textarea,select')) { e.stopPropagation(); close(); } };
+  const esc = e => { if (e.key === 'Escape' && !(e.target.closest && e.target.closest('input,textarea,select'))) { e.stopPropagation(); close(); } };
   el._close = close;
   el.append(h('div', { class: 'tool-head' }, icon(ic), h('h2', { text: title }), acts, h('button', { class: 'btn', onclick: close }, icon('close'), 'Done')), body);
   document.body.appendChild(el);
