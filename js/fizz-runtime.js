@@ -515,7 +515,7 @@ function FizzRuntimeModule(Fizz) {
     setupPlayer(o) {
       const CANNON = this.CANNON, THREE = this.THREE;
       if (this.player) { this.log('There is more than one Player Controller. Only "' + this.player.name + '" will be controlled.', 'tip'); return; }
-      this.player = o;
+      this.player = o; { const pp = o.node.getWorldPosition(new this.THREE.Vector3()); this._startPos = { x: pp.x, y: pp.y, z: pp.z }; }
       const pc = o.pc, s = this.worldScale(o);
       let r = 0.5 * Math.max(s.x, s.z) * 0.92, h = 2 * s.y;
       // the hitbox matches what the player looks like (a capsule is 2 tall, a cube, sprite or model is its own size)
@@ -1144,9 +1144,27 @@ function FizzRuntimeModule(Fizz) {
           if (o._wdN <= 3) this.log(`⚠️ "${o.name}" ${bad ? 'broke (its physics turned into nonsense numbers)' : 'flew away into space'}, so Fizz put it back.${o._wdN === 3 ? ' (This keeps happening: check its Joint, Water, Rigidbody mass, or anything that pushes it.)' : ''}`, 'warn');
           continue;
         }
+        if (o.isPlayer && b.position.y < this.killHeight() && (o.ctrl && o.ctrl.pc ? o.ctrl.pc.fallRespawn !== false : true)) {
+          const g = o._good || this._startPos; b.velocity.set(0, 0, 0);
+          if (g) b.position.set(g.x, g.y + 0.5, g.z); else b.position.set(0, 3, 0);
+          b.previousPosition.copy(b.position); b.interpolatedPosition.copy(b.position);
+          this.vm && this.vm.broadcast('player fell');
+          if (!this._fellTold) { this._fellTold = true; this.log('🕳️ The player fell out of the world, so Fizz put them back on the last solid ground. (Your scripts can react with: when message "player fell")'); }
+          if (this.transitionIn) { try { this.transitionIn('fade'); setTimeout(() => this.transitionOut && this.transitionOut(), 250); } catch (e) { /* */ } }
+          continue;
+        }
         if (fast) { const k = (o.isPlayer ? 40 : 120) / b.velocity.length(); b.velocity.scale(k, b.velocity); if (!o._wdFast) { o._wdFast = true; this.log(`⚠️ "${o.name}" was going crazy fast, so Fizz slowed it down.`, 'warn'); } }
         if (snap && (!o.isPlayer || (o.ctrl && o.ctrl.grounded))) o._good = { x: b.position.x, y: b.position.y, z: b.position.z, qx: b.quaternion.x, qy: b.quaternion.y, qz: b.quaternion.z, qw: b.quaternion.w };
       }
+    }
+    /** How far down the player can fall before Fizz brings them back: well below the lowest solid thing. */
+    killHeight() {
+      if (this._killY !== undefined && this.time - (this._killT || 0) < 5) return this._killY;
+      let lo = Infinity;
+      for (const o of this.objects) { const b = o.body; if (!b || o.isPlayer || o.destroyed || o.isBot) continue; if (b.aabbNeedsUpdate) b.updateAABB(); const y = b.aabb.lowerBound.y; if (Number.isFinite(y) && y < lo) lo = y; }
+      if (this.kit && this.kit.entries && this.kit.entries.some(e => e.c.type === 'InfiniteWorld')) lo = Math.min(lo, -40);
+      this._killT = this.time;
+      return (this._killY = Number.isFinite(lo) ? Math.min(lo - 40, -40) : -80);
     }
     cameraWatchdog() {
       const cam = this.pcam; if (!cam) return;
@@ -1271,8 +1289,14 @@ function FizzRuntimeModule(Fizz) {
       const el = Runtime.buildUIEl(o.data, { text: t => this.uiFill(t) });
       if (kind === 'button') el.addEventListener('pointerdown', ev => { ev.stopPropagation(); Fizz.Audio.play('click', 0.6); this.fireObj(o, 'clicked', { other: null }); this.uiAction(u); });
       this.overlay.appendChild(el);
-      o.uiEl = el;
+      o.uiEl = el; this.cornerShift(o);
       if ((kind === 'text' || kind === 'button') && /\{[^}]+\}/.test(u.text || '') || kind === 'bar') { this.uiLive = this.uiLive || []; this.uiLive.push(o); }
+    }
+    /** The pause button lives in the top-right corner, so UI placed there moves down to make room. */
+    cornerShift(o) {
+      const u = o.ui; if (!o.uiEl || !u || (u.anchor || '') !== 'top-right') return;
+      const pz = ((this.project.game || {}).pause || {}); if (pz.enabled === false) return;
+      if ((+u.offsetY || 0) < 56) o.uiEl.style.top = ((+u.offsetY || 0) + 54) + 'px';
     }
     /** "Coins: {coins}" shows the value of the global variable coins */
     uiFill(t) {
@@ -1401,7 +1425,10 @@ function FizzRuntimeModule(Fizz) {
       if (this.cross) this.cross.hidden = !(fp && (locked || this.lockFailed)) || this.ended || !!busy;
       if (this.hint) {
         let t = '';
-        if (this.player && !this.ended && !busy) {
+        const touchUI = !!(this.kit && this.kit.ui && this.kit.ui.querySelector('[class*=joy],[class*=stick]'));
+        if (touchUI) { this.hint.style.bottom = '190px'; this.hint.style.whiteSpace = 'normal'; this.hint.style.maxWidth = '86%'; this.hint.style.textAlign = 'center'; }
+        if (this.player && !this.ended && !busy && touchUI) t = this.time < 6 ? 'Use the stick to move  ·  tap the buttons to jump and use things' : '';
+        else if (this.player && !this.ended && !busy) {
           if (!this.wantsLock()) t = this.time < 6 && this.player.ctrl ? ({ topdown: 'WASD or arrow keys to move  ·  Space to jump', side: 'A/D to move  ·  Space or W to jump', fixedcam: 'WASD to move  ·  Space to jump' }[this.player.ctrl.view] || '') : '';
           else if (!locked && !this.lockFailed) t = 'Click the game to play  ·  WASD to move  ·  mouse to look  ·  Space to jump  ·  Shift to run';
           else if (this.lockFailed && this.time < 6) t = 'Drag with the mouse to look around  ·  WASD to move  ·  Space to jump';
@@ -2015,7 +2042,7 @@ function FizzRuntimeModule(Fizz) {
       const full = document.createElement('button'); full.className = 'fz-full'; full.type = 'button'; full.title = 'Full screen'; full.textContent = '⛶';
       full.addEventListener('pointerdown', e => e.stopPropagation());
       full.addEventListener('click', e => { e.stopPropagation(); try { if (document.fullscreenElement) document.exitFullscreen(); else (document.documentElement.requestFullscreen || function () {}).call(document.documentElement); } catch (err) { /* */ } });
-      container.appendChild(full);
+      container.appendChild(full); if (container.querySelector('.fz3-pbtn')) full.style.right = '58px';
       let last = performance.now();
       const loop = now => {
         const dt = (now - last) / 1000; last = now;
