@@ -161,9 +161,11 @@ UE.open = function () {
       let el; try { el = Fizz.Runtime.buildUIEl(o, { editor: true }); } catch (e) { continue; }
       el.dataset.id = o.id; { let y = o; while (y) { if (y.active === false) { el.classList.add('ue-hid'); break; } y = y.parent && ed.byId(y.parent); } } if (sel === o.id) el.classList.add('ue-sel');
       el.style.pointerEvents = 'auto';
+      { const c = compOf(o); if ((c.anchor || '') === 'top-right' && (+c.offsetY || 0) < 56 && ((pr.game || {}).pause || {}).enabled !== false) el.style.top = ((+c.offsetY || 0) + 54) + 'px'; }
       el.addEventListener('pointerdown', e => startDrag(e, o, el));
       stage.append(el);
     }
+    if (((pr.game || {}).pause || {}).enabled !== false) stage.append(h('div', { title: 'The pause button goes here (the game adds it). Things in the top-right corner sit just below it.', style: { position: 'absolute', right: '10px', top: '10px', width: '42px', height: '42px', borderRadius: '50%', background: 'rgba(0,0,0,.35)', color: '#fff', display: 'grid', placeItems: 'center', fontSize: '18px', pointerEvents: 'none', opacity: 0.7 } }, '⏸'));
     const o = sel && ed.byId(sel); const el = o && stage.querySelector(`[data-id="${o.id}"]`);
     if (el) { const R = rectOf(el); const hd = h('div', { class: 'ue-h', style: { left: R.x + R.w - 6 + 'px', top: R.y + R.h - 6 + 'px' } }); hd.addEventListener('pointerdown', e => startResize(e, o, el)); stage.append(hd); }
   }
